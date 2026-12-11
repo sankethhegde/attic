@@ -138,7 +138,9 @@
     m.innerHTML = html;
     document.body.appendChild(m);
     const r = anchor.getBoundingClientRect();
-    m.style.top = (r.bottom + 6 + root.scrollY) + 'px';
+    // Below the button, or above it when there's no room below (the phone's tab bar sits at the bottom).
+    const above = r.bottom + 6 + m.offsetHeight > root.innerHeight - 8 && r.top - 6 - m.offsetHeight >= 8;
+    m.style.top = ((above ? r.top - 6 - m.offsetHeight : r.bottom + 6) + root.scrollY) + 'px';
     m.style.left = Math.max(8, Math.min(root.innerWidth - m.offsetWidth - 8, r.right - m.offsetWidth)) + 'px';
     anchor.setAttribute('aria-expanded', 'true');
     const close = () => { m.remove(); anchor.setAttribute('aria-expanded', 'false'); document.removeEventListener('mousedown', outside, true); document.removeEventListener('keydown', key, true); };

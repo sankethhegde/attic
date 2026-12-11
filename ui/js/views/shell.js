@@ -14,6 +14,9 @@
     { id: 'transfers', label: 'Transfers', icon: 'transfer' }
   ];
 
+  // On a phone the bar at the bottom holds the first three sections and More (the rest, in a menu).
+  const PHONE_TABS = 3;
+
   function initials(name) {
     const parts = (name || '?').trim().split(/\s+/);
     return U.esc(((parts[0] || '')[0] || '?') + ((parts[1] || '')[0] || '')).toUpperCase();
@@ -38,7 +41,8 @@
       </header>
       <div class="mobile-search" id="msearch"><div class="search"><label class="sr-only" for="search-m">Search</label>${U.icon('search')}<input id="search-m" type="search" placeholder="Search" autocomplete="off"></div></div>
       <nav class="tabs" aria-label="Sections">
-        ${tabs.map(t => `<a class="tab" href="#/${t.id}" data-tab="${t.id}"${t.short ? ` aria-label="${t.label}"` : ''}>${U.icon(t.icon)}${t.short ? `<span class="tl-long">${t.label}</span><span class="tl-short" aria-hidden="true">${t.short}</span>` : `<span>${t.label}</span>`}</a>`).join('')}
+        ${tabs.map((t, i) => `<a class="tab${i >= PHONE_TABS ? ' tab-extra' : ''}" href="#/${t.id}" data-tab="${t.id}"${t.short ? ` aria-label="${t.label}"` : ''}>${U.icon(t.icon)}${t.short ? `<span class="tl-long">${t.label}</span><span class="tl-short" aria-hidden="true">${t.short}</span>` : `<span>${t.label}</span>`}</a>`).join('')}
+        ${tabs.length > PHONE_TABS + 1 ? `<button type="button" class="tab tab-more" id="tab-more" aria-haspopup="menu" aria-expanded="false">${U.icon('dots')}<span>More</span></button>` : ''}
       </nav>
       <main class="main" id="main" tabindex="-1"></main>
     </div>`;
@@ -79,6 +83,14 @@
       if (open) el.searchM.focus();
     };
 
+    const more = app.querySelector('#tab-more');
+    if (more) more.onclick = () => {
+      if (more.getAttribute('aria-expanded') === 'true') return ui.closeMenus();
+      const extra = tabs.slice(PHONE_TABS);
+      ui.menu(more, extra.map(t => `<a class="menu-item" role="menuitem" href="#/${t.id}"${more.dataset.current === t.id ? ' aria-current="page"' : ''}>${U.icon(t.icon)}${t.label}</a>`).join(''),
+        (m, close) => m.querySelectorAll('a').forEach(a => a.onclick = () => close()));
+    };
+
     app.querySelector('#acct').onclick = (e) => {
       const btn = e.currentTarget;
       if (btn.getAttribute('aria-expanded') === 'true') return ui.closeMenus();
@@ -104,6 +116,13 @@
           if (t.dataset.tab === id) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current');
           if (t.dataset.tab === 'files') t.setAttribute('href', ctx.state.tabs.files.lastHash || '#/files');
         });
+        // More stands for the section open when it's one of those in its menu.
+        const more = app.querySelector('#tab-more');
+        if (more) {
+          const inMore = tabs.findIndex(t => t.id === id) >= PHONE_TABS;
+          if (inMore) more.setAttribute('aria-current', 'page'); else more.removeAttribute('aria-current');
+          more.dataset.current = inMore ? id : '';
+        }
       },
       setLocation(html) { el.loc.innerHTML = html; },
       // Search is scoped to the active tab; hidden where there is nothing to search.

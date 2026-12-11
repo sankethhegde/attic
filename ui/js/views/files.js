@@ -147,7 +147,7 @@
         <div class="only-sm crumbs-sm" id="crumbs-sm" style="width:100%"></div>
         <button class="btn btn-ghost btn-sm back-btn" id="fback" aria-label="Back">${U.icon('chevronLeft')}<span id="fback-label">Back</span></button>
         <h1 id="ftitle"></h1><span class="muted" id="fcount"></span><span class="grow"></span>
-        <div class="toolbar">
+        <div class="toolbar h-scroll">
           <button class="btn btn-secondary btn-sm" id="fupload">${U.icon('upload')}<span>Upload</span></button><input type="file" id="fpick" multiple hidden>
           <button class="btn btn-secondary btn-sm desktop-only" id="fupdir">${U.icon('folder')}<span>Upload folder</span></button><input type="file" id="fpickdir" webkitdirectory multiple hidden>
           ${master ? '<label class="sr-only" for="fowner">Owner</label><select class="plain-select" id="fowner"><option value="">All owners</option></select>' : ''}
