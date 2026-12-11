@@ -607,11 +607,11 @@ For PixHaven's Attic tab and its "Move to Attic" / "Move from Attic" (a move fro
 
 | Route | Who | Does |
 | --- | --- | --- |
-| `POST /api/shares/:id/move` | signed in | `{ path, toShare?, toFolder, name? }`: a file or folder into a folder you can see, in this share or another (and/or renamed). → `{ share, path }` where it ended up |
+| `POST /api/shares/:id/move` | signed in | `{ path, toShare?, toFolder?, name? }`: a file or folder into a folder you can see, in this share or another (and/or renamed). Without `toFolder` it stays in its folder (a rename); `""` is the top of the share. → `{ share, path }` where it ended up |
 | `POST /api/shares/:id/trash` | signed in | `{ path }`: a file or folder to the share's trash. → `{ ok, files }` |
 
 - **Only what you may change.** A device may move or delete the files it owns; for a folder, every file inside must be its own (else `403 NOT_YOURS`). The master may change anything. What you can't see is "not found", as everywhere else.
-- **Nothing is overwritten.** A name that is taken becomes "clip (1).mp4" / "Trips (1)". A folder can't go inside itself. Across drives the item is copied, then removed. A file open in another program answers `423 LOCKED`.
+- **Nothing is overwritten.** A name that is taken becomes "clip (1).mp4" / "Trips (1)", even if something arrives there at the same moment (a file is placed with a hard link, which can't replace anything). Changing only capital letters renames in place. A folder can't go inside itself. Across drives the item is copied under a hidden name, given its place, its owners recorded, and only then is the original removed; if part of the original is open in another program it stays (with its records) and the answer is `423 PARTLY_MOVED`. A file open in another program otherwise answers `423 LOCKED`. A folder an upload is still writing into answers `409 BUSY`.
 - **Owners follow.** Each moved file keeps its ownership record at its new place (one save for the lot); trashed files lose theirs.
 - **The trash** is a hidden `~attic-trash\<date>\<old place>` folder at the top of each share. It never shows in a listing or the index and can't be read, moved or uploaded into through the API, not even by the master. Days older than 30 are emptied a minute after start and then daily; to get something back sooner, take it out in Explorer.
 

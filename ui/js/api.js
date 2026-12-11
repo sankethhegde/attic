@@ -142,7 +142,7 @@
         const t = totals.byCategory[c] || (totals.byCategory[c] = { size: 0, count: 0 });
         t.size += p.byCategory[c].size; t.count += p.byCategory[c].count;
       }
-      return { id: s.id, name: s.name, deviceType: s.deviceType, rootPath: s.rootPath, available: s.available, lastSeenAt: s.lastSeenAt,
+      return { id: s.id, name: s.name, deviceType: s.deviceType, rootPath: s.rootPath, scope: s.scope, available: s.available, lastSeenAt: s.lastSeenAt,
         used: s.used, total: s.total, free: s.free, files: p.files, count: p.count, byCategory: p.byCategory };
     });
     totals.outside = Math.max(0, totals.used - totals.files);

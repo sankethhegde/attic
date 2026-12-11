@@ -133,3 +133,62 @@ test('trash older than 30 days is emptied; newer is kept', async () => {
   assert.strictEqual(await files.purgeTrash(Date.parse('2026-11-14T12:00:00Z')), 1);
   assert.deepStrictEqual(fs.readdirSync(path.join(root, '~attic-trash')), ['2026-11-10']);
 });
+
+// ---- review fixes (Dec 2026) ----
+test('no toFolder renames in place; only the capital letters changing renames without " (1)"', async () => {
+  fs.mkdirSync(path.join(main, 'Renames'), { recursive: true });
+  assert.strictEqual((await upload(phone, 'main', 'Renames/goa.JPG', 'goa')).status, 201);
+  const r1 = await move(phone, 'main', { path: 'Renames/goa.JPG', name: 'goa.jpg' });
+  assert.deepStrictEqual(r1, { status: 200, body: { share: 'main', path: 'Renames/goa.jpg' } });
+  assert.ok(fs.readdirSync(path.join(main, 'Renames')).includes('goa.jpg'));
+  const r2 = await move(phone, 'main', { path: 'Renames/goa.jpg', name: 'beach day.jpg' });
+  assert.deepStrictEqual(r2.body, { share: 'main', path: 'Renames/beach day.jpg' }, 'stays in Renames, not the top of the share');
+  const item = (await list(phone, 'main', 'Renames')).items.find(i => i.name === 'beach day.jpg');
+  assert.ok(item && item.ownerId, 'still the phone’s');
+});
+
+test('a folder an upload is still writing into can’t move or go to the trash', async () => {
+  fs.mkdirSync(path.join(main, 'Busy'), { recursive: true });
+  assert.strictEqual((await upload(master, 'main', 'Busy/a.txt', 'a')).status, 201);
+  // A resumable upload started into it.
+  const s = await master('POST', '/api/uploads', { shareId: 'main', folder: 'Busy', name: 'big.mov', size: 10 }).then(json);
+  assert.strictEqual(s.status, 201);
+  assert.strictEqual((await move(master, 'main', { path: 'Busy', toFolder: 'Videos' })).body.code, 'BUSY');
+  assert.strictEqual((await trash(master, 'main', 'Busy')).body.code, 'BUSY');
+  // Once it's finished, the folder moves.
+  assert.strictEqual((await master('PUT', `/api/uploads/${s.body.id}?offset=0`, Buffer.alloc(10, 1), { 'X-Attic-Upload': '1', 'Content-Type': 'application/octet-stream' })).status < 300, true);
+  assert.strictEqual((await move(master, 'main', { path: 'Busy', toFolder: 'Videos' })).status, 200);
+  assert.ok(fs.existsSync(path.join(main, 'Videos', 'Busy', 'big.mov')));
+});
+
+test('a device isn’t told where shares are on the HP’s disk, only the drive', async () => {
+  const shares = (await json(await phone('GET', '/api/shares'))).body;
+  for (const s of shares) assert.match(s.rootPath, /^[A-Z]:\\$/, s.rootPath);
+  const m = (await json(await master('GET', '/api/shares'))).body;
+  assert.ok(m.some(s => s.rootPath === main));
+});
+
+test('across drives: the copy gets its owners before the original goes, and nothing is overwritten', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'attic-across-'));
+  fs.mkdirSync(path.join(root, 'src', 'Album'), { recursive: true });
+  fs.mkdirSync(path.join(root, 'dest', 'Album'), { recursive: true }); // the name is taken
+  fs.writeFileSync(path.join(root, 'src', 'Album', 'a.jpg'), 'a');
+  const shares = [{ id: 'p', name: 'P', rootPath: root }];
+  const files = createFiles(shares, createSafePath(shares));
+  const order = [];
+  const name = await files._copyAcross(path.join(root, 'src', 'Album'), path.join(root, 'dest'), 'Album', true, {
+    placed: async n => { order.push('placed ' + n); assert.ok(fs.existsSync(path.join(root, 'src', 'Album', 'a.jpg')), 'original still there when owners are recorded'); },
+    removed: async () => order.push('removed')
+  });
+  assert.strictEqual(name, 'Album (1)');
+  assert.deepStrictEqual(order, ['placed Album (1)', 'removed']);
+  assert.ok(fs.existsSync(path.join(root, 'dest', 'Album (1)', 'a.jpg')) && !fs.existsSync(path.join(root, 'src', 'Album')));
+  assert.deepStrictEqual(fs.readdirSync(path.join(root, 'dest')).sort(), ['Album', 'Album (1)'], 'no hidden copy left behind');
+  // A file onto a taken name: the existing file is untouched.
+  fs.writeFileSync(path.join(root, 'dest', 'x.txt'), 'keep me');
+  fs.writeFileSync(path.join(root, 'src', 'x.txt'), 'new');
+  const r = await files._placeAt(path.join(root, 'src', 'x.txt'), path.join(root, 'dest'), 'x.txt', false);
+  assert.strictEqual(r.name, 'x (1).txt');
+  assert.strictEqual(fs.readFileSync(path.join(root, 'dest', 'x.txt'), 'utf8'), 'keep me');
+  fs.rmSync(root, { recursive: true, force: true });
+});

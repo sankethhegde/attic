@@ -46,8 +46,8 @@ const FIREWALL_GROUP = 'Attic Hub';
 function firewallScript({ httpPort = 8080, httpsPort = 8443, discoveryPort = 41980 } = {}) {
   return [
     `Get-NetFirewallRule -Group ${psq(FIREWALL_GROUP)} -ErrorAction SilentlyContinue | Remove-NetFirewallRule`,
-    `New-NetFirewallRule -DisplayName ${psq(`Attic Hub (TCP ${httpPort}, ${httpsPort})`)} -Group ${psq(FIREWALL_GROUP)} -Direction Inbound -Protocol TCP -LocalPort ${httpPort},${httpsPort} -RemoteAddress LocalSubnet -Action Allow -Profile Any | Out-Null`,
-    `New-NetFirewallRule -DisplayName ${psq(`Attic Hub discovery (UDP ${discoveryPort})`)} -Group ${psq(FIREWALL_GROUP)} -Direction Inbound -Protocol UDP -LocalPort ${discoveryPort} -RemoteAddress LocalSubnet -Action Allow -Profile Any | Out-Null`
+    `New-NetFirewallRule -DisplayName ${psq(`Attic Hub (TCP ${httpPort}, ${httpsPort})`)} -Group ${psq(FIREWALL_GROUP)} -Direction Inbound -Protocol TCP -LocalPort ${httpPort},${httpsPort} -RemoteAddress LocalSubnet -Action Allow -Profile Private,Domain | Out-Null`,
+    `New-NetFirewallRule -DisplayName ${psq(`Attic Hub discovery (UDP ${discoveryPort})`)} -Group ${psq(FIREWALL_GROUP)} -Direction Inbound -Protocol UDP -LocalPort ${discoveryPort} -RemoteAddress LocalSubnet -Action Allow -Profile Private,Domain | Out-Null`
   ].join('\n');
 }
 const firewallRemoveScript = () => `Get-NetFirewallRule -Group ${psq(FIREWALL_GROUP)} -ErrorAction SilentlyContinue | Remove-NetFirewallRule`;

@@ -57,6 +57,14 @@ function createFiles(shares, safePath) {
   async function isEmptyDir(p) {
     try { return (await fs.promises.readdir(p)).filter(n => !isHidden(n)).length === 0; } catch (e) { return false; }
   }
+  // What a failed move, rename or delete says.
+  function moveError(e) {
+    if (e instanceof FileError) return e;
+    if (e.code === 'EPERM' || e.code === 'EBUSY' || e.code === 'EACCES') return new FileError(423, 'LOCKED', 'Windows won’t let Attic move this. A file in it may be open in another program.');
+    if (e.code === 'ENOSPC') return new FileError(507, 'DISK_FULL', 'The drive is full.');
+    if (e.code === 'ENOENT') return NOT_FOUND('item');
+    return e;
+  }
   function readError(e, what) {
     if (e instanceof FileError) return e;
     return e.code === 'EPERM' || e.code === 'EACCES' ? new FileError(403, 'FORBIDDEN', `Windows won’t let Attic open this ${what}.`) : NOT_FOUND(what);
@@ -283,54 +291,126 @@ function createFiles(shares, safePath) {
         throw new FileError(403, 'NOT_YOURS', it.isDir ? 'Some files in this folder belong to someone else, so it can’t be changed from here.' : 'This file belongs to someone else, so it can’t be changed from here.');
       }
     },
-    // Renames src into destDir under a free name ("clip (1).mp4"); across drives, copies then removes.
-    async _placeAt(srcReal, destDir, name, isDir) {
+    // Puts src into destDir under a free name ("clip (1).mp4") and never overwrites anything, even something
+    // that lands there at the same moment. Answers { name, across }: across = it went to another drive.
+    //  - A file: a hard link under the new name (fails if the name is taken), then the old name goes.
+    //    Drives without hard links (FAT, exFAT) fall back to check-then-rename.
+    //  - A folder: rename, which Windows refuses onto an existing folder.
+    //  - Another drive: _copyAcross.
+    async _placeAt(srcReal, destDir, name, isDir, across) {
       const { base, ext } = isDir ? { base: name, ext: '' } : splitName(name);
+      const taken = to => fs.promises.lstat(to).then(() => true, () => false);
       for (let n = 0; n <= 999; n++) {
         const cand = n ? `${base} (${n})${ext}` : name;
         const to = path.join(destDir, cand);
-        if (await fs.promises.lstat(to).then(() => true, () => false)) continue;   // taken: never overwrite
-        try { await fs.promises.rename(srcReal, to); return cand; }
-        catch (e) {
-          if (e.code === 'EXDEV') {
-            await fs.promises.cp(srcReal, to, { recursive: true, errorOnExist: true, force: false, preserveTimestamps: true });
-            await fs.promises.rm(srcReal, { recursive: true, force: true });
-            return cand;
+        try {
+          if (!isDir) {
+            try { await fs.promises.link(srcReal, to); }
+            catch (e) {
+              if (e.code === 'EEXIST') continue;
+              if (e.code === 'EXDEV') return { name: await this._copyAcross(srcReal, destDir, name, isDir, across), across: true };
+              if (await taken(to)) continue; // no hard links on this drive: check, then rename
+              await fs.promises.rename(srcReal, to);
+              return { name: cand, across: false };
+            }
+            try { await fs.promises.unlink(srcReal); }
+            catch (e) { await fs.promises.unlink(to).catch(() => {}); throw e; } // the old name is locked: undo
+            return { name: cand, across: false };
           }
-          if (e.code === 'EPERM' || e.code === 'EBUSY' || e.code === 'EACCES') throw new FileError(423, 'LOCKED', 'Windows won’t let Attic move this. A file in it may be open in another program.');
-          if (e.code === 'ENOSPC') throw new FileError(507, 'DISK_FULL', 'The drive is full.');
-          throw e;
+          if (await taken(to)) continue;
+          await fs.promises.rename(srcReal, to);
+          return { name: cand, across: false };
+        } catch (e) {
+          if (e.code === 'EXDEV') return { name: await this._copyAcross(srcReal, destDir, name, isDir, across), across: true };
+          throw moveError(e);
         }
       }
       throw new FileError(409, 'CONFLICT', 'Couldn’t find a free name.');
     },
+    // Another drive: copy to a hidden temporary name, give it a free name, let the caller record the new
+    // place (across.placed), then remove the original and tell the caller which old files went
+    // (across.removed). A copy that fails is removed; an original that can't be fully removed (a file open
+    // in another program) is reported, and what's left of it keeps its records.
+    async _copyAcross(srcReal, destDir, name, isDir, across = {}) {
+      const temp = path.join(destDir, `~attic-${crypto.randomBytes(8).toString('hex')}.part`);
+      try { await fs.promises.cp(srcReal, temp, { recursive: true, errorOnExist: true, force: false, preserveTimestamps: true }); }
+      catch (e) { await fs.promises.rm(temp, { recursive: true, force: true }).catch(() => {}); throw moveError(e); }
+      let placed;
+      try { placed = await this._placeAt(temp, destDir, name, isDir); }
+      catch (e) { await fs.promises.rm(temp, { recursive: true, force: true }).catch(() => {}); throw e; }
+      if (across.placed) await across.placed(placed.name);
+      await fs.promises.rm(srcReal, { recursive: true, force: true }).catch(() => {});
+      const left = await fs.promises.lstat(srcReal).then(() => true, () => false);
+      if (across.removed) await across.removed();
+      if (left) throw new FileError(423, 'PARTLY_MOVED', 'It was copied to the new place, but some files are open in another program, so they’re still in the old place too.');
+      return placed.name;
+    },
 
     // Moves (and/or renames) a file or folder into a folder the caller can see, in this share or another one.
-    // Answers where it ended up and every file's old and new place, so ownership records can follow.
-    async moveItem(shareId, rel, toShareId, toFolderRel, newName, view, canChange) {
+    // toFolderRel undefined: stay in the same folder (a rename). Answers where it ended up and every file's old
+    // and new place, so ownership records can follow. hooks.copied(moved) / hooks.removed(oldRels) are called
+    // instead when it goes to another drive (copy, then remove), so the records never lag behind the files.
+    // isBusy(realPath) says whether an upload is writing to that hidden temporary file right now.
+    async moveItem(shareId, rel, toShareId, toFolderRel, newName, view, canChange, { isBusy, copied, removed } = {}) {
       const it = await this._item(shareId, rel, view);
       const files = it.isDir ? await this._filesUnder(it.root, it.real) : [];
       this._mayChange(it, files, canChange);
+      if (it.isDir) await this._notBusy(it.real, isBusy);
       const name = typeof newName === 'string' && newName.trim() ? newName.trim() : path.basename(it.real);
       if (/[\\/]/.test(name) || name === '.' || name === '..' || isHidden(name)) throw new FileError(400, 'INVALID', 'Give it a name.');
       const toShare = shareOrThrow(toShareId || shareId);
-      const dest = await folderPath(toShare, toShare.id, toFolderRel || '', view);
+      const parentRel = it.rel.includes('/') ? it.rel.slice(0, it.rel.lastIndexOf('/')) : '';
+      const dest = await folderPath(toShare, toShare.id, toFolderRel === undefined || toFolderRel === null ? (toShare.id === shareId ? parentRel : '') : toFolderRel, view);
       if (!safePath(toShare.id, joinRel(dest.rel, name))) throw new FileError(400, 'INVALID', 'Windows can’t store that name.');
       if (it.isDir && (dest.dir === it.real || dest.dir.startsWith(it.real + path.sep))) throw new FileError(400, 'INVALID', 'A folder can’t go inside itself.');
-      if (path.dirname(it.real) === dest.dir && name === path.basename(it.real)) return { share: toShare.id, path: it.rel, moved: [] };
-      const placed = await this._placeAt(it.real, dest.dir, name, it.isDir);
-      const toRel = joinRel(dest.rel, placed);
-      const moved = it.isDir ? files.map(f => ({ from: f, to: toRel + f.slice(it.rel.length) })) : [{ from: it.rel, to: toRel }];
-      this.forget(shareId); this.forget(toShare.id);
-      return { share: toShare.id, path: toRel, isDir: it.isDir, moved };
+      const oldName = path.basename(it.real);
+      const movedFor = toRel => it.isDir ? files.map(f => ({ from: f, to: toRel + f.slice(it.rel.length) })) : [{ from: it.rel, to: toRel }];
+      if (path.dirname(it.real) === dest.dir && name === oldName) return { share: toShare.id, path: it.rel, moved: [] };
+      // Only the capital letters change ("goa.JPG" → "goa.jpg"): Windows sees the same name, so rename in place.
+      if (path.dirname(it.real) === dest.dir && name.toLowerCase() === oldName.toLowerCase()) {
+        const other = await fs.promises.lstat(path.join(dest.dir, name)).catch(() => null);
+        const self = await fs.promises.lstat(it.real);
+        if (other && other.ino === self.ino && other.dev === self.dev) {
+          try { await fs.promises.rename(it.real, path.join(dest.dir, name)); } catch (e) { throw moveError(e); }
+          const toRel = joinRel(dest.rel, name);
+          this.forget(shareId);
+          return { share: toShare.id, path: toRel, isDir: it.isDir, moved: movedFor(toRel) };
+        }
+      }
+      let toRel = null;
+      const placed = await this._placeAt(it.real, dest.dir, name, it.isDir, {
+        placed: async n => { toRel = joinRel(dest.rel, n); if (copied) await copied(movedFor(toRel)); },
+        removed: async () => {
+          const was = it.isDir ? files : [it.rel];
+          const gone = [];
+          for (const f of was) if (!(await fs.promises.lstat(path.join(it.root, ...f.split('/'))).then(() => true, () => false))) gone.push(f);
+          if (removed) await removed(gone);
+        }
+      }).finally(() => { this.forget(shareId); this.forget(toShare.id); });
+      toRel = joinRel(dest.rel, placed.name);
+      return { share: toShare.id, path: toRel, isDir: it.isDir, moved: placed.across ? [] : movedFor(toRel), across: placed.across };
+    },
+    // A folder with an upload being written into it (a hidden temporary file in it or below) can't move.
+    async _notBusy(real, isBusy) {
+      if (!isBusy) return;
+      const stack = [real];
+      while (stack.length) {
+        const dir = stack.pop();
+        for (const d of await fs.promises.readdir(dir, { withFileTypes: true }).catch(() => [])) {
+          const p = path.join(dir, d.name);
+          if (isTemp(d.name) && await isBusy(p)) throw new FileError(409, 'BUSY', 'A file is still uploading into this folder. Try again when it has finished.');
+          if (d.isDirectory() && !d.isSymbolicLink()) stack.push(p);
+        }
+      }
     },
 
     // "Delete": the item goes to the share's hidden trash, under today's date and its old place, and is
     // removed for good after TRASH_DAYS (purgeTrash). Answers the files that went, for their records.
-    async trashItem(shareId, rel, view, canChange) {
+    async trashItem(shareId, rel, view, canChange, { isBusy } = {}) {
       const it = await this._item(shareId, rel, view);
       const files = it.isDir ? await this._filesUnder(it.root, it.real) : [it.rel];
       this._mayChange(it, files, canChange);
+      if (it.isDir) await this._notBusy(it.real, isBusy);
       const day = new Date().toISOString().slice(0, 10);
       const parentRel = it.rel.includes('/') ? it.rel.slice(0, it.rel.lastIndexOf('/')) : '';
       const destDir = path.join(it.root, TRASH, day, ...(parentRel ? parentRel.split('/') : []));

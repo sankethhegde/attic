@@ -59,7 +59,8 @@
 
   function panelHTML(e, share, owners) {
     const isPhoto = e.category === 'photos';
-    const full = share.rootPath + '\\' + U.joinPath(e.path, e.name).replace(/\//g, '\\');
+    // A device isn't told where a share is on the HP's disk: it sees the share's name instead.
+    const full = share.scope === 'visible' ? share.name + ' › ' + U.joinPath(e.path, e.name).replace(/\//g, ' › ') : share.rootPath + '\\' + U.joinPath(e.path, e.name).replace(/\//g, '\\');
     return `<aside class="panel" aria-label="File details">
       <div class="panel-head"><h2>${U.esc(e.name)}</h2><button class="icon-btn" id="panel-close" aria-label="Close details">${U.icon('x')}</button></div>
       <div class="preview" style="${ui.bgStyle(e)}">${isPhoto ? '' : U.fileIcon(e)}</div>
@@ -130,7 +131,7 @@
     // The shared folders on this drive, listed like folders: name, where it is, and what's in it.
     body.innerHTML = `<div class="folder-list" role="list">${shares.map(s => `<button class="row share-row-btn${s.available ? '' : ' unavailable'}" role="listitem" data-id="${s.id}">
         <span class="icon">${U.icon('folder')}</span>
-        <span class="nm">${U.esc(s.name)}<span class="sub">${U.esc(s.rootPath)}</span></span>
+        <span class="nm">${U.esc(s.name)}${s.scope === 'visible' ? '' : `<span class="sub">${U.esc(s.rootPath)}</span>`}</span>
         <span class="c">${s.available ? `${U.formatCount(s.count || 0)} files` : 'Unavailable'}</span>
         <span class="c mono">${s.available && s.count ? U.formatBytes(s.fileBytes || 0) : ''}</span></button>`).join('')}</div>`;
     body.querySelectorAll('[data-id]').forEach(c => c.onclick = () => ctx.go(folderHash(c.dataset.id, '')));

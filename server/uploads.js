@@ -124,7 +124,9 @@ function createUploads({ dataDir, log = () => {}, finalize, onProgress = () => {
         onDropped(s, 'The upload stopped and wasn’t carried on within a day.');
       }
     },
-    list: () => store.get().map(pub)
+    list: () => store.get().map(pub),
+    // The temporary files of uploads into shares that are still going (a folder holding one can't move).
+    temps: () => store.get().filter(s => s.target.kind === 'share').map(s => s.temp)
   };
 }
 

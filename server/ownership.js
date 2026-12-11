@@ -78,6 +78,12 @@ function createOwnership(dataDir) {
       }
       save(normalise(next));
     },
+    // A move to another drive copies first: the copies get the originals' owners before the originals go.
+    copied(list) {
+      const next = Object.assign({}, records);
+      for (const m of list) { const r = next[key(m.fromShare, m.from)]; if (r) next[key(m.toShare, m.to)] = r; }
+      save(normalise(next));
+    },
     dropped(share, rels) {
       const next = Object.assign({}, records);
       for (const r of rels) delete next[key(share, r)];

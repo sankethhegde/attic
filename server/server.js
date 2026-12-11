@@ -324,7 +324,11 @@ const uploads = createUploads({ dataDir: DATA_DIR, log: m => console.log('  ' + 
   finalize: async s => {
     if (s.target.kind === 'transfer') return publicTransfer(await transfers.finishChunked(s.target.transferId, s.size));
     const t = s.target;
-    const placed = await files.placeUpload({ shareId: t.shareId, folderRel: t.folderRel, dir: t.dir, name: s.name }, s.temp);
+    const placed = await files.placeUpload({ shareId: t.shareId, folderRel: t.folderRel, dir: t.dir, name: s.name }, s.temp).catch(e => {
+      // Its folder went away meanwhile (moved or deleted outside Attic: Attic itself won't move a folder mid-upload).
+      if (e.code === 'ENOENT') throw new FileError(409, 'FOLDER_GONE', 'The folder this was uploading into was moved or deleted. Upload it again.');
+      throw e;
+    });
     own.setRecord(t.shareId, placed.rel, { ownerId: s.userId, uploadedBy: s.userId });
     files.forget(t.shareId);
     const view = own.view({ accountId: s.userId, type: (auth.listAccounts().find(a => a.id === s.userId) || {}).type || 'device' });
@@ -587,7 +591,8 @@ async function handleApi(req, res, url, query) {
     const who = requireSession(req);
     const list = await listShares();
     if (who.session.type === 'master') return sendJSON(res, 200, list);
-    return sendJSON(res, 200, list.map(s => Object.assign({}, s, { used: 0, total: null, free: null, scope: 'visible' })));
+    // Nor where each share is on the HP's disks, only which drive it's on (Files groups shares by drive).
+    return sendJSON(res, 200, list.map(s => Object.assign({}, s, { rootPath: s.drive || '', used: 0, total: null, free: null, scope: 'visible' })));
   }
 
   // ---------- files (milestones 4 and 5) ----------
@@ -630,13 +635,28 @@ async function handleApi(req, res, url, query) {
     const view = own.view(who.session);
     const canChange = (s, r) => who.session.type === 'master' || view.recordOf(s, r).ownerId === who.session.accountId;
     if (typeof body.path !== 'string' || !body.path) throw new FileError(400, 'INVALID', 'Say which file or folder.');
+    // An upload is still writing into a folder: a resumable one the HP is waiting on, or a one-request one
+    // whose temporary file changed in the last 2 minutes. Such a folder can't move or go to the trash.
+    const isBusy = async p => {
+      const want = path.resolve(p).toLowerCase();
+      if (uploads.temps().some(t => path.resolve(t).toLowerCase() === want)) return true;
+      const st = await fs.promises.stat(p).catch(() => null);
+      return !!st && Date.now() - st.mtimeMs < 120e3;
+    };
     if (what === 'move') {
       const toShare = typeof body.toShare === 'string' && body.toShare ? body.toShare : shareId;
-      const r = await files.moveItem(shareId, body.path, toShare, typeof body.toFolder === 'string' ? body.toFolder : '', body.name, view, canChange);
+      // No toFolder: a rename where it is.
+      const r = await files.moveItem(shareId, body.path, toShare, typeof body.toFolder === 'string' ? body.toFolder : undefined, body.name, view, canChange, {
+        isBusy,
+        // To another drive: the copies get their owners before the originals go, and only the originals
+        // that actually went lose theirs.
+        copied: list => own.copied(list.map(x => ({ fromShare: shareId, from: x.from, toShare: toShare, to: x.to }))),
+        removed: gone => own.dropped(shareId, gone)
+      });
       if (r.moved.length) own.moved(r.moved.map(x => ({ fromShare: shareId, from: x.from, toShare: r.share, to: x.to })));
       return sendJSON(res, 200, { share: r.share, path: r.path });
     }
-    const r = await files.trashItem(shareId, body.path, view, canChange);
+    const r = await files.trashItem(shareId, body.path, view, canChange, { isBusy });
     own.dropped(shareId, r.trashed);
     return sendJSON(res, 200, { ok: true, files: r.trashed.length });
   }

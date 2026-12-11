@@ -126,3 +126,28 @@ test('the sweep: every address of this PC’s /24; only what answers as Attic co
   attic.close();
   assert.deepStrictEqual(found.map(s => [s.address, s.serverId]), [['127.0.0.1', A]]);
 });
+
+test('the sweep stays on the home network: virtual and VPN adapters and other networks are left alone', () => {
+  const { sweepTargets, homeNetsFor, localNets } = require('./connect');
+  const ifs = {
+    'Wi-Fi': [{ family: 'IPv4', address: '192.168.1.5', internal: false }],
+    'vEthernet (WSL)': [{ family: 'IPv4', address: '172.20.80.1', internal: false }],
+    'OpenVPN TAP-Windows6': [{ family: 'IPv4', address: '10.8.0.6', internal: false }],
+    'Ethernet 2': [{ family: 'IPv4', address: '10.20.30.40', internal: false }]
+  };
+  assert.deepStrictEqual(localNets(ifs), ['192.168.1', '10.20.30']);
+  assert.strictEqual(sweepTargets(ifs).length, 508, 'no home known yet: the real adapters only');
+  const home = sweepTargets(ifs, ['192.168.1']);
+  assert.strictEqual(home.length, 254);
+  assert.ok(home.every(ip => ip.startsWith('192.168.1.')));
+  assert.deepStrictEqual(sweepTargets(ifs, ['192.168.50']), [], 'away from home: nothing is knocked on');
+  assert.deepStrictEqual(homeNetsFor('192.168.1.200', ifs), ['192.168.1']);
+  assert.deepStrictEqual(homeNetsFor('Sanks-World', ifs), ['192.168.1', '10.20.30']);
+});
+
+test('search without the sweep doesn’t knock', async () => {
+  let swept = false;
+  const r = await search({ remembered: null, sweep: false, rounds: 1, timeoutMs: 50 }, { find: async () => [], sweep: async () => { swept = true; return []; } });
+  assert.strictEqual(r.state, 'not-found');
+  assert.strictEqual(swept, false);
+});
