@@ -11,7 +11,7 @@
   // ---------- breadcrumbs: collapse the middle, keep share root and current folder ----------
   function crumbsHTML(share, path) {
     const segs = path ? path.split('/') : [];
-    const drive = driveOf(share);
+    const drive = share.wholeDrive ? 'This PC' : driveOf(share);
     const items = [{ label: share.name, path: '' }].concat(segs.map((s, i) => ({ label: s, path: segs.slice(0, i + 1).join('/') })));
     const sep = `<span class="crumb-sep">${U.icon('chevronRight')}</span>`;
     const btn = (it, cur) => `<button class="crumb${cur ? ' current' : ''}" ${cur ? 'aria-current="page"' : `data-path="${U.esc(it.path)}"`} title="${U.esc(it.label)}">${U.esc(it.label)}</button>`;
@@ -22,7 +22,7 @@
   function wireCrumbs(container, share, path, go) {
     const segs = path ? path.split('/') : [];
     container.querySelectorAll('.crumb[data-path]').forEach(b => b.onclick = () => go(folderHash(share.id, b.dataset.path)));
-    container.querySelectorAll('.crumb[data-drive]').forEach(b => b.onclick = () => go(drivesHash(b.dataset.drive)));
+    container.querySelectorAll('.crumb[data-drive]').forEach(b => b.onclick = () => go(drivesHash(share.wholeDrive ? '' : b.dataset.drive)));
     container.querySelectorAll('.crumb[data-more]').forEach(b => b.onclick = () => {
       const hidden = segs.slice(0, -1).map((s, i) => ({ label: s, path: segs.slice(0, i + 1).join('/') }));
       ui.menu(b, hidden.map((h, i) => `<button class="menu-item" role="menuitem" data-path="${U.esc(h.path)}" style="padding-left:${12 + i * 10}px">${U.icon('folder')}${U.esc(h.label)}</button>`).join(''),
@@ -60,7 +60,7 @@
   function panelHTML(e, share, owners) {
     const isPhoto = e.category === 'photos';
     // A device isn't told where a share is on the HP's disk: it sees the share's name instead.
-    const full = share.scope === 'visible' ? share.name + ' › ' + U.joinPath(e.path, e.name).replace(/\//g, ' › ') : share.rootPath + '\\' + U.joinPath(e.path, e.name).replace(/\//g, '\\');
+    const full = share.scope === 'visible' ? share.name + ' › ' + U.joinPath(e.path, e.name).replace(/\//g, ' › ') : share.rootPath.replace(/\\$/, '') + '\\' + U.joinPath(e.path, e.name).replace(/\//g, '\\');
     return `<aside class="panel" aria-label="File details">
       <div class="panel-head"><h2>${U.esc(e.name)}</h2><button class="icon-btn" id="panel-close" aria-label="Close details">${U.icon('x')}</button></div>
       <div class="preview" style="${ui.bgStyle(e)}">${isPhoto ? '' : U.fileIcon(e)}</div>
@@ -85,7 +85,8 @@
   // ---------- drives, then the shared folders on one (feedback 1: like File Explorer's "This PC") ----------
   // A share is a folder on one of the HP's drives. The Files tab starts at the drives (C:, D:, the external
   // disk), each with its real used and free space; opening one lists the shared folders on it, each with
-  // what's in it; opening one of those browses it. Nothing outside the shares is shown.
+  // what's in it; opening one of those browses it. With All drives on (0.15, master only) a drive opens straight
+  // to everything on it.
   const driveOf = s => { const m = /^([A-Za-z]):/.exec(s.rootPath || ''); return m ? m[1].toUpperCase() + ':' : /^\\\\/.test(s.rootPath || '') ? 'Network' : 'Other'; };
   const drivesHash = drive => '#/files' + (drive ? '?drive=' + encodeURIComponent(drive) : '');
   async function renderDrives(ctx, drive) {
@@ -112,11 +113,12 @@
       body.innerHTML = `<div class="share-grid">${[...drives].map(([d, shares]) => {
         const s = shares.find(x => x.total != null) || shares[0], up = shares.some(x => x.available);
         const count = shares.reduce((n, x) => n + (x.count || 0), 0);
+        const whole = shares.some(x => x.wholeDrive), folders = shares.filter(x => !x.wholeDrive).length;
         const label = s.deviceType === 'external' ? 'External drive' : d === 'Network' ? 'Network location' : s.deviceType === 'ssd' ? 'SSD' : 'Local disk';
         const p = s.total != null ? U.pct(s.used, s.total) : null;
         return `<button class="card share-card drive-card${up ? '' : ' unavailable'}" data-drive="${U.esc(d)}" aria-label="${U.esc(d)} ${label}${up ? '' : ', unavailable'}">
           <div class="top"><div class="icon-tile">${U.shareIcon(s.deviceType)}</div>
-            <div style="min-width:0;flex:1"><div class="nm">${U.esc(label)} (${U.esc(d)})</div><div class="path">${shares.length} shared folder${shares.length === 1 ? '' : 's'} · ${U.formatCount(count)} files</div></div>
+            <div style="min-width:0;flex:1"><div class="nm">${U.esc(label)} (${U.esc(d)})</div><div class="path">${whole ? 'Everything on it' : `${folders} shared folder${folders === 1 ? '' : 's'}`} · ${U.formatCount(count)} files</div></div>
             ${up ? '' : `<span class="tag">${U.icon('cloudOff')}Unavailable</span>`}</div>
           ${p != null ? `<div class="meter${up ? meterClass(p) : ''}"><span style="width:${p.toFixed(1)}%"></span></div>
           <div class="meter-row"><span><span class="mono">${U.formatBytes(s.free)}</span> free of <span class="mono">${U.formatBytes(s.total)}</span></span><span>${U.formatPct(p)} full</span></div>` : ''}
@@ -127,6 +129,8 @@
     }
     const shares = drives.get(drive) || [];
     if (!shares.length) return ctx.go(drivesHash());
+    const whole = shares.find(s => s.wholeDrive);
+    if (whole) return location.replace(folderHash(whole.id, ''));
     main.querySelector('#dcount').textContent = `${shares.length} shared folder${shares.length === 1 ? '' : 's'}`;
     // The shared folders on this drive, listed like folders: name, where it is, and what's in it.
     body.innerHTML = `<div class="folder-list" role="list">${shares.map(s => `<button class="row share-row-btn${s.available ? '' : ' unavailable'}" role="listitem" data-id="${s.id}">
@@ -173,6 +177,8 @@
       body.querySelector('#retry').onclick = () => renderFolder(ctx, shareId, path, selectId);
       return;
     }
+    // A shared folder reached through its drive: carry on at its own address.
+    if (data.share.id !== shareId) return location.replace(folderHash(data.share.id, data.path, selectId));
     const shares = await api.listShares().catch(() => []);
     // Owner names for the master's column, filter and badges.
     let owners = null;
@@ -200,8 +206,8 @@
     main.querySelector('#ftitle').textContent = path ? path.split('/').pop() : share.name;
     // Back: up one folder; from a shared folder's top, back to its drive.
     const up = path ? path.split('/').slice(0, -1).join('/') : null;
-    main.querySelector('#fback-label').textContent = up === null ? driveOf(share) : up ? up.split('/').pop() : share.name;
-    main.querySelector('#fback').onclick = () => ctx.go(up === null ? drivesHash(driveOf(share)) : folderHash(shareId, up));
+    main.querySelector('#fback-label').textContent = up === null ? (share.wholeDrive ? 'This PC' : driveOf(share)) : up ? up.split('/').pop() : share.name;
+    main.querySelector('#fback').onclick = () => ctx.go(up === null ? drivesHash(share.wholeDrive ? '' : driveOf(share)) : folderHash(shareId, up));
 
     // Upload into this folder. The uploader owns what it uploads; progress shows on the button.
     // Upload folder (9 Nov 2026) sends a whole folder, with its folders inside, into this one.

@@ -25,7 +25,7 @@ node server/server.js
 It prints the port, the addresses to open (this PC and the home network), and each share with its free space or `UNAVAILABLE`.
 
 - `config.json` holds the HP's real paths and is gitignored. `config.example.json` is the committed template.
-- Point shares at folders, never at a drive root: `D:\Shared`, not `D:\`.
+- Point shares at folders, never at a drive root: `D:\Shared`, not `D:\`. For whole drives there is a separate switch, for the master only: see "Whole drives (0.15)".
 - A share whose path is missing (an unplugged external drive) reports `available: false` with the last time it was seen. Those times live in `server/data/`, also gitignored.
 - For phones on the home Wi-Fi, Windows Firewall needs inbound TCP 8080 allowed on the Private profile only.
 
@@ -629,3 +629,13 @@ The contract is fixed: every function in `ui/js/api.js` becomes an endpoint that
 - Every read goes through one scoped accessor, `visibleIndex(session)`. A missing owner filter must not be possible.
 - Ownership changes (revoke, restore, remove, keep permanently) are transactions: all of it or none of it.
 - No endpoint that takes a path ships before milestone 2 (path safety); none that returns a file ships before milestone 3 (login).
+
+## Whole drives (0.15)
+
+`"wholeDrives": true` in `config.json`, set from Settings (`GET` and `PUT /api/drives` `{ enabled }`, master only). Every drive letter from C: to Z: that answers becomes `drive_c`, `drive_d`…, looked for again every minute, so a USB drive comes and goes by itself. The code is `drives.js`, with the checks in `files.js`.
+
+- **Master only.** For any other account a drive doesn't exist: not in the list, the index, or by its address. People Portfolio's key doesn't reach drives either.
+- **Shares stay shares.** A path on a drive that's inside a share is answered as that share (`files.locate`), so files keep their owners and are listed once.
+- **What can't be changed:** Windows' folders (Windows, Program Files, ProgramData…), `Users\<name>` itself and its AppData, and a folder that holds a share or Attic's data. Attic's data folder and `config.json` are never shown.
+- **The index** (Photos, Videos, Other, counts) takes only kinds of file people keep, and skips Windows' folders, AppData, `node_modules` and `.git`. Drives are read behind the scenes, one at a time, and again after 10 minutes. Until the first read is done, `GET /api/files` names them in `reading`.
+- Attic reads drives as the Windows account its service runs as, so files that account can't open stay closed.

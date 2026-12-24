@@ -1,6 +1,8 @@
 // Bootstrap and hash router. The URL always reflects where you are, so back/forward and reload work.
 (function (root) {
   'use strict';
+  // Part of Attic didn't load: boot.js is showing why, with Try again. Don't start half an app over it.
+  if (root.AtticBoot && root.AtticBoot.failed()) return;
   const A = root.Attic;
   const { api, ui } = A;
   const app = document.getElementById('app');
@@ -39,6 +41,7 @@
   function leaveShell() { if (ctx && ctx.cleanup) ctx.cleanup(); ctx = null; shellApi = null; prevKey = null; }
 
   async function route() {
+    if (root.AtticBoot) root.AtticBoot.started();
     const my = ++token;
     const r = parse();
     const seg = r.segs[0] || '';
@@ -106,7 +109,7 @@
     if (ctx && ctx.cleanup) ctx.cleanup();
     prevKey = r.key;
 
-    shellApi.setTab(seg === 'settings' ? null : seg);
+    shellApi.setTab(seg);
     document.title = ({ dashboard: 'Dashboard', files: 'Files', photos: 'Photos', videos: 'Videos', other: 'Other', settings: 'Settings',
       devices: 'Devices', transfers: 'Transfers' }[seg]) + ' · Attic Hub';
     ctx = {
@@ -138,6 +141,7 @@
         if (s) { state.session = s.session; state.account = s.account; }
       }
     } catch (e) {
+      if (root.AtticBoot) root.AtticBoot.started();
       app.innerHTML = `<div class="page">${ui.errorState(e)}</div>`;
       app.querySelector('#retry').onclick = () => location.reload();
       return;

@@ -35,7 +35,7 @@
   // play: start at once (one tap from Videos, or Play in Files: feedback 1).
   function detailDialog(ctx, e, shares, play) {
     const share = shares.find(s => s.id === e.share) || { name: e.share, rootPath: '' };
-    const full = share.rootPath + '\\' + U.joinPath(e.path, e.name).replace(/\//g, '\\');
+    const full = share.rootPath.replace(/\\$/, '') + '\\' + U.joinPath(e.path, e.name).replace(/\//g, '\\');
     const isVideo = e.category === 'videos', isAudio = e.category === 'audio';
     // Played straight from the HP; the browser fetches only what it plays, in ranges. A format the browser
     // can't play (some .mov or .flac files) says so, and the file can still be downloaded.
@@ -156,8 +156,8 @@
       const folderName = fo => fo.path ? fo.path.split('/').pop() : shareName(fo.share);
       const folderWhere = fo => shareName(fo.share) + (fo.path ? ' / ' + fo.path : '');
       main.querySelector('#mcount').textContent = folders ? `${U.formatCount(folders.length)} folder${folders.length === 1 ? '' : 's'}` : `${U.formatCount(view.length)} ${conf.noun}${view.length === 1 ? '' : 's'}`;
-      const off = shares.filter(s => !s.available);
-      const note = off.length ? `<div class="banner banner-warning">${U.icon('cloudOff')}<span>${off.map(s => U.esc(s.name)).join(', ')} ${off.length === 1 ? 'is' : 'are'} unavailable, so ${off.length === 1 ? 'its' : 'their'} ${conf.noun}s aren’t shown.</span></div>` : '';
+      const off = shares.filter(s => !s.available), busy = api.drivesReading();
+      const note = (busy.length ? `<div class="banner banner-info">${U.icon('info')}<span>The HP is still reading ${busy.map(U.esc).join(', ')} for the first time. More ${conf.noun}s will show when you come back to this page.</span></div>` : '') + (off.length ? `<div class="banner banner-warning">${U.icon('cloudOff')}<span>${off.map(s => U.esc(s.name)).join(', ')} ${off.length === 1 ? 'is' : 'are'} unavailable, so ${off.length === 1 ? 'its' : 'their'} ${conf.noun}s aren’t shown.</span></div>` : '');
       if (!all.length) { body.innerHTML = note + ui.empty({ icon: conf.icon, title: `No ${conf.noun}s yet`, text: conf.empty }); return; }
       if (!view.length) {
         body.innerHTML = note + ui.empty({ icon: 'search', title: 'No matches', text: q ? `No ${conf.noun}s have “${ts.query}” in their name${ts.share ? ' on this share' : ''}.` : `This share has no ${conf.noun}s.`,

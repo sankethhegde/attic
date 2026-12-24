@@ -239,7 +239,9 @@ try {
   check('no polling while live', polled === polled2, `${polled} → ${polled2} list requests in 6 s`);
   await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: true });
   await sleep(500);
-  const narrow = await ev(`const over = [...document.querySelectorAll('.page *')].filter(e => e.getBoundingClientRect().right > innerWidth + 1).map(e => e.className).slice(0, 3);
+  // The entrance animations taken to their end first: a window nobody sees may never play them.
+  const narrow = await ev(`document.getAnimations().forEach(a => { try { a.finish(); } catch (e) { /* endless ones */ } });
+    const over = [...document.querySelectorAll('.page *')].filter(e => e.getBoundingClientRect().right > innerWidth + 1).map(e => e.className).slice(0, 3);
     return document.documentElement.scrollWidth + 'px wide' + (over.length ? '; over: ' + over.join(', ') : '')`);
   check('at 360px nothing scrolls sideways', narrow === '360px wide', narrow);
 

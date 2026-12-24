@@ -21,6 +21,9 @@ function segmentOk(seg) {
   return seg !== '' && !BAD_CHARS.test(seg) && !DOTS_ONLY.test(seg) && !TRAILING_DOT_OR_SPACE.test(seg) && !RESERVED.test(seg);
 }
 
+// What every path inside a folder starts with. A drive's root ("D:\") already ends with the separator.
+const under = root => root.endsWith(path.sep) ? root : root + path.sep;
+
 function createSafePath(shares) {
   const SHARES = {};
   for (const s of shares) SHARES[s.id] = path.resolve(s.rootPath);
@@ -34,9 +37,9 @@ function createSafePath(shares) {
     const segs = relPath.split(/[/\\]/);
     if (!segs.every(segmentOk)) return null;
     const target = path.resolve(root, ...segs);
-    if (target !== root && !target.startsWith(root + path.sep)) return null;
+    if (target !== root && !target.startsWith(under(root))) return null;
     return target;
   };
 }
 
-module.exports = { createSafePath, segmentOk };
+module.exports = { createSafePath, segmentOk, under };

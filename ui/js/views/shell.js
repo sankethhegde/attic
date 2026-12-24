@@ -5,7 +5,7 @@
   const { util: U, ui } = A;
 
   const TABS = [
-    { id: 'dashboard', label: 'Dashboard', short: 'Home', icon: 'database', master: true },
+    { id: 'dashboard', label: 'Dashboard', icon: 'database', master: true },
     { id: 'files', label: 'Files', icon: 'folder' },
     { id: 'photos', label: 'Photos', icon: 'photo' },
     { id: 'videos', label: 'Videos', icon: 'video' },
@@ -13,9 +13,6 @@
     { id: 'devices', label: 'Devices', icon: 'device' },
     { id: 'transfers', label: 'Transfers', icon: 'transfer' }
   ];
-
-  // On a phone the bar at the bottom holds the first three sections and More (the rest, in a menu).
-  const PHONE_TABS = 3;
 
   function initials(name) {
     const parts = (name || '?').trim().split(/\s+/);
@@ -29,6 +26,7 @@
     const tabs = TABS.filter(t => !t.master || master);
     app.innerHTML = `<div class="shell">
       <header class="header">
+        <button type="button" class="icon-btn menu-btn" id="menu-btn" aria-label="Menu" aria-expanded="false" aria-controls="drawer">${U.icon('menu')}</button>
         <a class="home" href="#/" aria-label="Attic home">${ui.mark()}<span class="brand-word">Attic</span></a>
         <nav class="loc" id="loc" aria-label="Location"></nav>
         <span class="spacer"></span>
@@ -41,11 +39,18 @@
       </header>
       <div class="mobile-search" id="msearch"><div class="search"><label class="sr-only" for="search-m">Search</label>${U.icon('search')}<input id="search-m" type="search" placeholder="Search" autocomplete="off"></div></div>
       <nav class="tabs" aria-label="Sections">
-        ${tabs.map((t, i) => `<a class="tab${i >= PHONE_TABS ? ' tab-extra' : ''}" href="#/${t.id}" data-tab="${t.id}"${t.short ? ` aria-label="${t.label}"` : ''}>${U.icon(t.icon)}${t.short ? `<span class="tl-long">${t.label}</span><span class="tl-short" aria-hidden="true">${t.short}</span>` : `<span>${t.label}</span>`}</a>`).join('')}
-        ${tabs.length > PHONE_TABS + 1 ? `<button type="button" class="tab tab-more" id="tab-more" aria-haspopup="menu" aria-expanded="false">${U.icon('dots')}<span>More</span></button>` : ''}
+        ${tabs.map(t => `<a class="tab" href="#/${t.id}" data-tab="${t.id}">${U.icon(t.icon)}<span>${t.label}</span></a>`).join('')}
       </nav>
       <main class="main" id="main" tabindex="-1"></main>
-    </div>`;
+    </div>
+    <div class="drawer-shade" id="drawer-shade"></div>
+    <aside class="drawer" id="drawer" aria-label="Menu" inert>
+      <div class="drawer-top">${ui.brand()}<button type="button" class="icon-btn" id="drawer-close" aria-label="Close menu">${U.icon('x')}</button></div>
+      <nav aria-label="Sections">${tabs.map(t => `<a class="drawer-item" href="#/${t.id}" data-tab="${t.id}">${U.icon(t.icon)}<span>${t.label}</span></a>`).join('')}</nav>
+      <div class="drawer-foot"><a class="drawer-item" href="#/settings" data-tab="settings">${U.icon('settings')}<span>Settings</span></a>
+        <button type="button" class="drawer-item" id="drawer-theme"></button>
+        <button type="button" class="drawer-item" id="drawer-out">${U.icon('logout')}<span>Sign out</span></button></div>
+    </aside>`;
 
     const el = {
       main: app.querySelector('#main'), loc: app.querySelector('#loc'),
@@ -60,6 +65,7 @@
       el.theme.innerHTML = U.icon(dark ? 'sun' : 'moon');
       el.theme.setAttribute('aria-label', dark ? 'Switch to light theme' : 'Switch to dark theme');
       el.theme.title = el.theme.getAttribute('aria-label');
+      app.querySelector('#drawer-theme').innerHTML = `${U.icon(dark ? 'sun' : 'moon')}<span>${dark ? 'Light theme' : 'Dark theme'}</span>`;
     };
     syncTheme();
     const toggleTheme = async () => {
@@ -83,13 +89,23 @@
       if (open) el.searchM.focus();
     };
 
-    const more = app.querySelector('#tab-more');
-    if (more) more.onclick = () => {
-      if (more.getAttribute('aria-expanded') === 'true') return ui.closeMenus();
-      const extra = tabs.slice(PHONE_TABS);
-      ui.menu(more, extra.map(t => `<a class="menu-item" role="menuitem" href="#/${t.id}"${more.dataset.current === t.id ? ' aria-current="page"' : ''}>${U.icon(t.icon)}${t.label}</a>`).join(''),
-        (m, close) => m.querySelectorAll('a').forEach(a => a.onclick = () => close()));
+    // Phones: the sections slide in from the side. The page behind can't be reached while it's open.
+    const drawer = app.querySelector('#drawer'), menuBtn = app.querySelector('#menu-btn'), shellEl = app.querySelector('.shell');
+    const openDrawer = (open, focus) => {
+      drawer.inert = !open;
+      shellEl.inert = open;
+      app.classList.toggle('drawer-open', open);
+      menuBtn.setAttribute('aria-expanded', open);
+      if (open) (drawer.querySelector('[aria-current="page"]') || drawer.querySelector('a')).focus({ preventScroll: true });
+      else if (focus) menuBtn.focus();
     };
+    menuBtn.onclick = () => openDrawer(true);
+    app.querySelector('#drawer-close').onclick = () => openDrawer(false, true);
+    app.querySelector('#drawer-shade').onclick = () => openDrawer(false, true);
+    drawer.onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); openDrawer(false, true); } };
+    drawer.querySelectorAll('a').forEach(a => a.addEventListener('click', () => openDrawer(false)));
+    app.querySelector('#drawer-theme').onclick = toggleTheme;
+    app.querySelector('#drawer-out').onclick = () => { openDrawer(false); ctx.signOut(); };
 
     app.querySelector('#acct').onclick = (e) => {
       const btn = e.currentTarget;
@@ -112,17 +128,10 @@
     return {
       main: el.main,
       setTab(id) {
-        app.querySelectorAll('.tab').forEach(t => {
+        app.querySelectorAll('.tab, .drawer-item[data-tab]').forEach(t => {
           if (t.dataset.tab === id) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current');
           if (t.dataset.tab === 'files') t.setAttribute('href', ctx.state.tabs.files.lastHash || '#/files');
         });
-        // More stands for the section open when it's one of those in its menu.
-        const more = app.querySelector('#tab-more');
-        if (more) {
-          const inMore = tabs.findIndex(t => t.id === id) >= PHONE_TABS;
-          if (inMore) more.setAttribute('aria-current', 'page'); else more.removeAttribute('aria-current');
-          more.dataset.current = inMore ? id : '';
-        }
       },
       setLocation(html) { el.loc.innerHTML = html; },
       // Search is scoped to the active tab; hidden where there is nothing to search.

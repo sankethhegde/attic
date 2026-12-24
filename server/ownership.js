@@ -15,7 +15,8 @@ const DEFAULT = Object.freeze({ ownerId: MASTER, uploadedBy: null });
 const key = (share, rel) => share + '\n' + rel;
 const splitKey = k => { const i = k.indexOf('\n'); return { share: k.slice(0, i), rel: k.slice(i + 1) }; };
 
-function createOwnership(dataDir) {
+// masterOnly(shareId): a share only the master may see at all (a whole drive, drives.js).
+function createOwnership(dataDir, { masterOnly = () => false } = {}) {
   const file = path.join(dataDir, 'ownership.json');
   let records;
   try { records = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { records = {}; }
@@ -38,15 +39,18 @@ function createOwnership(dataDir) {
     MASTER,
 
     // ---------- the one way to read ownership ----------
-    view(session) {
+    // drives: false leaves whole drives out even for the master (People Portfolio, which works with a key).
+    view(session, { drives = true } = {}) {
       const me = session.accountId, all = session.type === 'master';
+      const barred = share => !(all && drives) && masterOnly(share);
       const mine = r => r.ownerId === me || r.ownerId === null;
       return {
         all,
         recordOf: (share, rel) => Object.assign({}, recordOf(share, rel)),
-        fileVisible: (share, rel) => all || mine(recordOf(share, rel)),
+        fileVisible: (share, rel) => !barred(share) && (all || mine(recordOf(share, rel))),
         // isEmpty is only asked when no visible file lies below, so the disk is touched as little as possible.
         async folderVisible(share, rel, isEmpty) {
+          if (barred(share)) return false;
           if (all || rel === '') return true;
           const prefix = key(share, rel + '/');
           for (const k of Object.keys(records)) if (k.startsWith(prefix) && mine(records[k])) return true;

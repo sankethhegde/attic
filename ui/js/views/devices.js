@@ -74,7 +74,8 @@
     let code = null, alive = true, tick = 0, poll = 0, knownIds = null;
     const d = ui.dialog({
       title: 'Pair a device',
-      lead: 'On the new device, open Attic: the desktop tool, or the HP’s address in a browser. It asks for this code. The code works once, for 10 minutes.',
+      lead: 'On the new device, open Attic: the desktop tool, or the HP’s address in a browser. It asks for this code. The code works once, for 10 minutes.'
+        + (/^(localhost|127\.|\[)/.test(location.host) ? '' : ` On a phone, type this whole address: <b class="mono">http://${U.esc(location.hostname)}:${location.protocol === 'http:' ? U.esc(location.port || '80') : '8080'}</b>`),
       body: '<div id="pc-body" aria-live="polite"></div>',
       actions: [{ label: 'Close', kind: 'secondary' }]
     });

@@ -94,7 +94,7 @@
     veil.className = 'veil';
     veil.innerHTML = `<div class="dialog${wide ? ' wide' : ''}" role="dialog" aria-modal="true" aria-label="${U.esc(label || title)}">
       <h2>${U.esc(title)}</h2>${lead ? `<p class="lead">${lead}</p>` : ''}<div class="dialog-body">${body || ''}</div>
-      ${actions && actions.length ? `<div class="dialog-actions">${actions.map((a, i) => `<button class="btn btn-${a.kind || 'secondary'}" data-i="${i}" type="${a.submit ? 'submit' : 'button'}">${U.esc(a.label)}</button>`).join('')}</div>` : ''}</div>`;
+      ${actions && actions.length ? `<div class="dialog-actions">${actions.map((a, i) => `<button class="btn btn-${a.kind || 'secondary'}" data-i="${i}" type="${a.submit ? 'submit' : 'button'}">${U.esc(a.kind === 'danger' ? 'Hold to ' + a.label[0].toLowerCase() + a.label.slice(1) : a.label)}</button>`).join('')}</div>` : ''}</div>`;
     document.body.appendChild(veil);
     const dlg = veil.firstElementChild;
     const close = () => { veil.remove(); document.removeEventListener('keydown', onKey, true); if (prev && prev.focus) prev.focus(); };
@@ -109,7 +109,11 @@
     };
     document.addEventListener('keydown', onKey, true);
     veil.addEventListener('mousedown', e => { if (e.target === veil) close(); });
-    (actions || []).forEach((a, i) => dlg.querySelector(`[data-i="${i}"]`).addEventListener('click', () => a.onClick ? a.onClick(close, dlg) : close()));
+    (actions || []).forEach((a, i) => {
+      const b = dlg.querySelector(`[data-i="${i}"]`), run = () => a.onClick ? a.onClick(close, dlg) : close();
+      if (a.kind === 'danger') ui.holdToConfirm(b, run); // anything hard to undo is held, not clicked (AT-1)
+      else b.addEventListener('click', run);
+    });
     if (onOpen) onOpen(dlg, close);
     const first = dlg.querySelector('input, select, textarea') || dlg.querySelector('.dialog-actions .btn:last-child') || dlg.querySelector('button');
     if (first) first.focus();
