@@ -250,7 +250,7 @@
         ${field({ id: 'lg-pass', label: 'Password', type: 'password', icon: 'lock', eye: true, autocomplete: 'current-password' })}
         <div class="opts-row"><label class="check"><input type="checkbox" id="lg-stay"> Stay signed in</label>
           <span class="field-hint" id="caps" hidden>Caps Lock is on</span></div>
-        <button class="btn btn-primary btn-block" type="submit" style="height:48px">Sign in</button>
+        ${ui.slide('Slide to sign in', 'Sign in')}
         <div class="form-error" id="lg-error" role="alert"></div>
         <div class="lg-links"><a class="link-btn" href="#/forgot" id="lg-forgot">Forgot password?</a><a class="link-btn" href="#/signup" id="lg-signup">Create an account</a></div>
         <div id="lg-switch"></div>
@@ -264,6 +264,7 @@
     const form = stage.querySelector('form');
     const card = form;
     wireEyes(form);
+    const checking = ui.wireSlide(form);
 
     function setMode(m, focus) {
       mode = m;
@@ -299,14 +300,13 @@
       setFieldError(form, 'lg-pass', pass ? '' : 'Enter your password');
       form.querySelector('#lg-error').textContent = '';
       if (!user.trim() || !pass) { shake(card); form.querySelector(user.trim() ? '#lg-pass' : '#lg-user').focus(); return; }
-      const btn = form.querySelector('[type=submit]');
-      busy(btn, true);
+      checking(true);
       try {
         const res = await api.signIn({ mode, username: user, password: pass, stay: form.querySelector('#lg-stay').checked, deviceType: thisDevice });
         await leave(card);
         done(res);
       } catch (err) {
-        busy(btn, false, 'Sign in');
+        checking(false);
         form.querySelector('#lg-error').innerHTML = U.icon('alertCircle') + `<span>${U.esc(err.message)}</span>`;
         form.querySelector('#lg-pass').value = '';
         form.querySelector('#lg-pass').focus();

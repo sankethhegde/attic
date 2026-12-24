@@ -61,16 +61,31 @@ async function hello({ address, port }, { timeoutMs = 2500, fetchImpl = fetch } 
 const net = require('net');
 const os = require('os');
 const isPrivate = ip => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip);
-// The /24 around each of this PC's private IPv4 addresses (a bigger subnet is narrowed to this PC's /24),
-// this PC's own address included.
-function sweepTargets(interfaces = os.networkInterfaces()) {
+// Adapters that aren't the home network: VPNs, virtual machines, WSL, Bluetooth. Never swept.
+const VIRTUAL = /vEthernet|Hyper-V|VirtualBox|VMware|WSL|Loopback|Bluetooth|VPN|TAP-|TUN|WireGuard|Tailscale|ZeroTier|Npcap|OpenVPN|Cisco|AnyConnect|FortiClient|GlobalProtect/i;
+const base24 = ip => ip.split('.').slice(0, 3).join('.');
+// This PC's private IPv4 networks (as their /24), real adapters only.
+function localNets(interfaces = os.networkInterfaces()) {
   const out = [];
-  for (const list of Object.values(interfaces || {})) {
-    for (const a of list || []) {
-      if (a.family !== 'IPv4' || a.internal || !isPrivate(a.address)) continue;
-      const base = a.address.split('.').slice(0, 3).join('.');
-      for (let i = 1; i < 255; i++) { const ip = `${base}.${i}`; if (!out.includes(ip)) out.push(ip); } // this PC too: cheap, and simple
-    }
+  for (const [name, list] of Object.entries(interfaces || {})) {
+    if (VIRTUAL.test(name)) continue;
+    for (const a of list || []) if (a.family === 'IPv4' && !a.internal && isPrivate(a.address) && !out.includes(base24(a.address))) out.push(base24(a.address));
+  }
+  return out;
+}
+// The networks the HP was found on (kept with the remembered server): its own /24 when its address is an IP,
+// else this PC's networks at that moment (it was reached by name on one of them).
+function homeNetsFor(address, interfaces) {
+  return /^\d+\.\d+\.\d+\.\d+$/.test(String(address)) && isPrivate(address) ? [base24(address)] : localNets(interfaces);
+}
+// The /24 around each of this PC's private IPv4 addresses (a bigger subnet is narrowed to this PC's /24),
+// this PC's own address included. With homeNets, only those networks: a PC away from home (a café, an
+// office, a VPN) never knocks on strangers' addresses.
+function sweepTargets(interfaces = os.networkInterfaces(), homeNets = null) {
+  const out = [];
+  for (const base of localNets(interfaces)) {
+    if (homeNets && homeNets.length && !homeNets.includes(base)) continue;
+    for (let i = 1; i < 255; i++) out.push(`${base}.${i}`); // this PC too: cheap, and simple
   }
   return out;
 }
@@ -94,10 +109,12 @@ async function sweep({ port = DEFAULT_HTTP_PORT, targets = sweepTargets(), timeo
 }
 
 // The search itself. `deps` lets tests replace the network: { find, hello, sweep }.
-async function search({ remembered, discoveryPort = DEFAULT_PORT, timeoutMs = 1500, rounds = 2, onProgress = () => {} } = {}, deps = {}) {
+// sweep: false skips the knock on every address (the desktop tool does it only now and then).
+async function search({ remembered, discoveryPort = DEFAULT_PORT, timeoutMs = 1500, rounds = 2, sweep: doSweep = true, onProgress = () => {} } = {}, deps = {}) {
   const find = deps.find || (opts => findServers(opts));
   const ask = deps.hello || (s => hello(s));
-  const scan = deps.sweep || (port => sweep({ port }, ask));
+  const homeNets = remembered && Array.isArray(remembered.homeNets) ? remembered.homeNets : null;
+  const scan = deps.sweep || (port => sweep({ port, targets: sweepTargets(undefined, homeNets) }, ask));
 
   if (remembered && remembered.address) {
     onProgress({ step: 'remembered', server: remembered });
@@ -134,7 +151,7 @@ async function search({ remembered, discoveryPort = DEFAULT_PORT, timeoutMs = 15
     }
     return { answers, ok };
   })();
-  const viaSweep = scan(port).catch(() => []);
+  const viaSweep = doSweep ? scan(port).catch(() => []) : Promise.resolve([]);
   const [named, b, swept] = await Promise.all([byName, viaBroadcast, viaSweep]);
   if (named) return { state: 'connected', server: named, via: 'name' };
   const answers = b.answers, confirmed = b.ok.slice();
@@ -160,7 +177,11 @@ function store(file) {
     },
     save(server) {
       fs.mkdirSync(path.dirname(file), { recursive: true });
-      const rec = { serverId: server.serverId, name: server.name, address: server.address, port: server.port, lastConnectedAt: new Date().toISOString() };
+      // homeNets: the networks this HP has been found on (newest first, up to 4), the only ones swept.
+      let before = null; try { before = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { /* first time */ }
+      const kept = before && before.serverId === server.serverId && Array.isArray(before.homeNets) ? before.homeNets : [];
+      const homeNets = [...new Set(homeNetsFor(server.address).concat(kept))].slice(0, 4);
+      const rec = { serverId: server.serverId, name: server.name, address: server.address, port: server.port, homeNets, lastConnectedAt: new Date().toISOString() };
       fs.writeFileSync(file, JSON.stringify(rec, null, 2));
       return rec;
     },
@@ -168,4 +189,4 @@ function store(file) {
   };
 }
 
-module.exports = { normalizeAddress, hello, search, sweep, sweepTargets, store, urlFor, DEFAULT_HTTP_PORT };
+module.exports = { normalizeAddress, hello, search, sweep, sweepTargets, localNets, homeNetsFor, store, urlFor, DEFAULT_HTTP_PORT };

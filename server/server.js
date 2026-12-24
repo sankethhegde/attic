@@ -3,9 +3,11 @@
 // needs a session. Still no folder listing and no paths from the client. Core Node only.
 // Usage: node server/server.js
 'use strict';
+const net = require('net');
 const http = require('http'), https = require('https'), fs = require('fs'), path = require('path'), os = require('os');
 const { createAuth, AuthError } = require('./auth');
 const { createSafePath } = require('./safe-path');
+const { findDrives } = require('./drives');
 const { createFiles, parseRange, FileError, INLINE } = require('./files');
 const { createOwnership } = require('./ownership');
 const { startResponder, loadServerId, DEFAULT_PORT: DEFAULT_DISCOVERY_PORT } = require('./discovery');
@@ -68,11 +70,28 @@ const auth = createAuth(DATA_DIR);
 // Shares can be edited from Settings (milestone 6), so the file layer is rebuilt whenever they change.
 let files;
 let safePathNow = null;
-function useShares(list) { CONFIG.shares = list; safePathNow = createSafePath(list); files = createFiles(list, safePathNow); }
+// 0.15: every whole drive too, when the master switched that on (drives.js). They're found, not configured,
+// so CONFIG.shares never holds them.
+let drives = [];
+function useShares(list) {
+  CONFIG.shares = list;
+  const all = list.concat(drives);
+  if (files) files.close();
+  safePathNow = createSafePath(all);
+  files = createFiles(all, safePathNow, { hidden: [DATA_DIR, CONFIG_PATH] });
+}
 useShares(CONFIG.shares);
-const own = createOwnership(DATA_DIR);
+async function refreshDrives() {
+  const now = CONFIG.raw.wholeDrives === true ? await findDrives() : [];
+  if (now.map(d => d.id).join() === drives.map(d => d.id).join()) return;
+  drives = now;
+  useShares(CONFIG.shares);
+  files.warm();
+}
+setInterval(() => refreshDrives().catch(() => {}), 60e3).unref(); // a USB drive plugged in or taken out
+const own = createOwnership(DATA_DIR, { masterOnly: id => /^drive_[a-z]$/.test(id) });
 // Phase 5: People Portfolio saves to Attic and picks photos from it, as the master (people.js).
-const masterView = () => { const a = auth.listAccounts().find(x => x.type === 'master'); return own.view({ accountId: a ? a.id : null, type: 'master' }); };
+const masterView = () => { const a = auth.listAccounts().find(x => x.type === 'master'); return own.view({ accountId: a ? a.id : null, type: 'master' }, { drives: false }); };
 const people = createPeople({ dataDir: DATA_DIR, files: () => Object.assign(Object.create(files), { shares: () => CONFIG.shares }), safePath: () => safePathNow,
   masterView, serverName: os.hostname(), log: m => console.log("  " + m) });
 const MAX_UPLOAD = 20e9;
@@ -125,7 +144,7 @@ function saveLastSeen() {
 // drive's real figures in bytes. count and byCategory stay empty until the file index exists (milestone 4+).
 async function readShare(s) {
   // drive: which disk the share is on, so two shares on one drive aren't counted twice in totals.
-  const out = { id: s.id, name: s.name, deviceType: s.deviceType || 'hdd', rootPath: s.rootPath, drive: path.parse(path.resolve(s.rootPath)).root.toUpperCase(), available: false,
+  const out = { id: s.id, name: s.name, ...(s.wholeDrive ? { wholeDrive: true } : null), deviceType: s.deviceType || 'hdd', rootPath: s.rootPath, drive: path.parse(path.resolve(s.rootPath)).root.toUpperCase(), available: false,
     lastSeenAt: lastSeen[s.id] || null, used: 0, total: 0, free: 0, count: 0, byCategory: {} };
   try {
     if (!(await fs.promises.stat(s.rootPath)).isDirectory()) return out;
@@ -140,7 +159,9 @@ async function readShare(s) {
 }
 
 async function listShares() {
-  const list = await Promise.all(CONFIG.shares.map(readShare));
+  // A whole drive is drawn as the shares on it say (SSD, external); on its own, as a local disk.
+  const kind = d => (CONFIG.shares.find(s => path.resolve(s.rootPath)[0].toUpperCase() === d.name[0]) || d).deviceType;
+  const list = await Promise.all(CONFIG.shares.concat(drives.map(d => Object.assign({}, d, { deviceType: kind(d) }))).map(readShare));
   saveLastSeen();
   return list;
 }
@@ -157,7 +178,7 @@ function checkShare(body, id) {
   const rootPath = path.resolve(raw);
   // The brief's rule: a folder, never a drive root, so a path-checking bug can only expose that folder.
   if (path.dirname(rootPath) === rootPath) {
-    throw new AuthError(400, 'INVALID', 'Choose a folder, not a whole drive. For example D:\\Shared rather than D:\\.');
+    throw new AuthError(400, 'INVALID', 'Choose a folder, not a whole drive. For whole drives, turn on All drives instead: only the master sees those.');
   }
   const lower = rootPath.toLowerCase();
   for (const s of CONFIG.shares) {
@@ -324,7 +345,11 @@ const uploads = createUploads({ dataDir: DATA_DIR, log: m => console.log('  ' + 
   finalize: async s => {
     if (s.target.kind === 'transfer') return publicTransfer(await transfers.finishChunked(s.target.transferId, s.size));
     const t = s.target;
-    const placed = await files.placeUpload({ shareId: t.shareId, folderRel: t.folderRel, dir: t.dir, name: s.name }, s.temp);
+    const placed = await files.placeUpload({ shareId: t.shareId, folderRel: t.folderRel, dir: t.dir, name: s.name }, s.temp).catch(e => {
+      // Its folder went away meanwhile (moved or deleted outside Attic: Attic itself won't move a folder mid-upload).
+      if (e.code === 'ENOENT') throw new FileError(409, 'FOLDER_GONE', 'The folder this was uploading into was moved or deleted. Upload it again.');
+      throw e;
+    });
     own.setRecord(t.shareId, placed.rel, { ownerId: s.userId, uploadedBy: s.userId });
     files.forget(t.shareId);
     const view = own.view({ accountId: s.userId, type: (auth.listAccounts().find(a => a.id === s.userId) || {}).type || 'device' });
@@ -357,6 +382,10 @@ hub.setAgentHook((deviceId, send) => {
   send({ type: 'update', latest: publicRelease(updates.latest()) });
 });
 setInterval(() => transfers.sweep(), 3600e3).unref();
+// 0.14: deleted files wait 30 days in each share's trash, then go for good (checked a minute after start, then daily).
+const purgeTrash = () => files.purgeTrash().then(n => { if (n) console.log(`Emptied ${n} day(s) of trash older than 30 days.`); }, () => {});
+setTimeout(purgeTrash, 60e3).unref();
+setInterval(purgeTrash, 24 * 3600e3).unref();
 transfers.sweep();
 // The receiving end is a device, not an account: its agent calls with the device token alone.
 function requireReceiver(req) {
@@ -583,7 +612,8 @@ async function handleApi(req, res, url, query) {
     const who = requireSession(req);
     const list = await listShares();
     if (who.session.type === 'master') return sendJSON(res, 200, list);
-    return sendJSON(res, 200, list.map(s => Object.assign({}, s, { used: 0, total: null, free: null, scope: 'visible' })));
+    // Nor where each share is on the HP's disks, only which drive it's on (Files groups shares by drive).
+    return sendJSON(res, 200, list.filter(s => !s.wholeDrive).map(s => Object.assign({}, s, { rootPath: s.drive || '', used: 0, total: null, free: null, scope: 'visible' })));
   }
 
   // ---------- files (milestones 4 and 5) ----------
@@ -591,8 +621,8 @@ async function handleApi(req, res, url, query) {
   // space, the master sees everything. Another account's file is "not found", never "forbidden".
   const sh = /^\/api\/shares\/([A-Za-z0-9_-]{1,64})\/(folder|file)$/.exec(url);
   if (sh) {
-    const [, shareId, what] = sh;
-    const rel = query.get('path') || '';
+    const what = sh[2];
+    const { shareId, rel } = files.locate(sh[1], query.get('path') || '');
     const who = requireSession(req);
     const view = own.view(who.session);
     if (what === 'folder' && m === 'GET') return sendJSON(res, 200, await files.listFolder(shareId, rel, view));
@@ -617,11 +647,62 @@ async function handleApi(req, res, url, query) {
     }
   }
 
+  // 0.14: move / rename, and delete (to the share's trash for 30 days). A device may change what it owns;
+  // the master anything. Body: move { path, toShare?, toFolder, name? } → { share, path }; trash { path }.
+  const ch = /^\/api\/shares\/([A-Za-z0-9_-]{1,64})\/(move|trash)$/.exec(url);
+  if (ch && m === 'POST') {
+    const what = ch[2];
+    const who = requireSession(req);
+    const view = own.view(who.session);
+    const canChange = (s, r) => who.session.type === 'master' || view.recordOf(s, r).ownerId === who.session.accountId;
+    if (typeof body.path !== 'string' || !body.path) throw new FileError(400, 'INVALID', 'Say which file or folder.');
+    const { shareId, rel: itemPath } = files.locate(ch[1], body.path);
+    if (!itemPath) throw new FileError(409, 'HAS_SHARE', 'This is a shared folder. Remove the share in Settings first.');
+    // An upload is still writing into a folder: a resumable one the HP is waiting on, or a one-request one
+    // whose temporary file changed in the last 2 minutes. Such a folder can't move or go to the trash.
+    const isBusy = async p => {
+      const want = path.resolve(p).toLowerCase();
+      if (uploads.temps().some(t => path.resolve(t).toLowerCase() === want)) return true;
+      const st = await fs.promises.stat(p).catch(() => null);
+      return !!st && Date.now() - st.mtimeMs < 120e3;
+    };
+    if (what === 'move') {
+      const to = files.locate(typeof body.toShare === 'string' && body.toShare ? body.toShare : ch[1], typeof body.toFolder === 'string' ? body.toFolder : undefined);
+      const toShare = typeof body.toFolder === 'string' || body.toShare ? to.shareId : shareId;
+      // No toFolder: a rename where it is.
+      const r = await files.moveItem(shareId, itemPath, toShare, to.rel, body.name, view, canChange, {
+        isBusy,
+        // To another drive: the copies get their owners before the originals go, and only the originals
+        // that actually went lose theirs.
+        copied: list => own.copied(list.map(x => ({ fromShare: shareId, from: x.from, toShare: toShare, to: x.to }))),
+        removed: gone => own.dropped(shareId, gone)
+      });
+      if (r.moved.length) own.moved(r.moved.map(x => ({ fromShare: shareId, from: x.from, toShare: r.share, to: x.to })));
+      return sendJSON(res, 200, { share: r.share, path: r.path });
+    }
+    const r = await files.trashItem(shareId, itemPath, view, canChange, { isBusy });
+    own.dropped(shareId, r.trashed);
+    return sendJSON(res, 200, { ok: true, files: r.trashed.length });
+  }
+
   // Every file the caller may see, across all shares: Photos, Videos, Other, the Dashboard and search.
   if (url === '/api/files' && m === 'GET') {
     const who = requireSession(req);
     if (query.get('fresh') === '1') files.forget();
     return sendJSON(res, 200, await files.index(own.view(who.session)));
+  }
+
+  // Whole drives (master): on or off, and which ones there are now.
+  if (url === '/api/drives' && (m === 'GET' || m === 'PUT')) {
+    requireMaster(req);
+    if (m === 'PUT') {
+      if (typeof body.enabled !== 'boolean') throw new AuthError(400, 'INVALID', 'Say on or off.');
+      CONFIG.raw = Object.assign({}, CONFIG.raw, { wholeDrives: body.enabled });
+      saveShares(CONFIG.shares);
+      await refreshDrives();
+      files.warm();
+    }
+    return sendJSON(res, 200, { enabled: CONFIG.raw.wholeDrives === true, drives: drives.map(d => d.name) });
   }
 
   // Shares: add, edit and remove (master). Ownership is keyed by share id, and editing keeps the id, so
@@ -630,6 +711,7 @@ async function handleApi(req, res, url, query) {
     requireMaster(req);
     const s = checkShare(body);
     saveShares(CONFIG.shares.concat(Object.assign({ id: newShareId(s.name) }, s)));
+    files.warm();
     return sendJSON(res, 201, (await listShares()).find(x => x.rootPath === s.rootPath));
   }
   const shareEdit = /^\/api\/shares\/([A-Za-z0-9_-]{1,64})$/.exec(url);
@@ -726,7 +808,8 @@ async function handleApi(req, res, url, query) {
     const size = body.size;
     if (!Number.isSafeInteger(size) || size < 0) throw new AuthError(400, 'INVALID', 'Give the file’s size in bytes.');
     if (size > MAX_UPLOAD) throw new FileError(413, 'TOO_LARGE', 'Too large. The limit is 20 GB per file.');
-    const prep = await files.prepareUpload(String(body.shareId || ''), typeof body.folder === 'string' ? body.folder : '', body.name, own.view(who.session));
+    const into = files.locate(String(body.shareId || ''), typeof body.folder === 'string' ? body.folder : '');
+    const prep = await files.prepareUpload(into.shareId, into.rel, body.name, own.view(who.session));
     // Room for it now, on the share's drive (the bytes go straight there).
     const st = await fs.promises.statfs(prep.dir);
     if (size > st.bavail * st.bsize) throw new FileError(507, 'DISK_FULL', `${prep.shareName} doesn’t have room for that file.`);
@@ -979,9 +1062,32 @@ function startHttps() {
     const s = tune(https.createServer({ key: tls.key, cert: tls.cert, minVersion: 'TLSv1.2' }, handleRequest));
     s.on('upgrade', handleUpgrade);
     s.on('tlsClientError', () => {}); // a phone that doesn't trust the CA yet: nothing to log
-    s.once('error', e => { if (e.code === 'EADDRINUSE' || e.code === 'EACCES') resolve(null); else { console.error(e.message); resolve(null); } });
-    s.listen(CONFIG.https.port, CONFIG.host, () => {
-      httpsListening = s.address().port;
+    // Someone who types http:// with the secure port used to get a dropped connection: a blank page in
+    // Safari, "didn't send any data" in Chrome (AT-2). The first byte tells the two apart (22 starts a TLS
+    // handshake); plain http is sent on to the https address.
+    const plain = tune(http.createServer((req, res) => {
+      const m = /^([A-Za-z0-9.-]+|\[[0-9a-fA-F:]+\])(?::\d{1,5})?$/.exec(String(req.headers.host || ''));
+      if (!m) { res.writeHead(400, { Connection: 'close' }); return res.end(); }
+      const to = /^\/(?![/\\])/.test(req.url) ? req.url : '/';
+      res.writeHead(302, { Location: `https://${m[1]}:${httpsListening}${to}`, 'Cache-Control': 'no-store', Connection: 'close' });
+      res.end();
+    }));
+    const front = net.createServer(sock => {
+      const drop = () => sock.destroy();
+      sock.on('error', drop);
+      sock.setTimeout(30e3, drop); // connected but silent
+      sock.once('data', first => {
+        sock.pause();
+        sock.setTimeout(0);
+        sock.removeListener('timeout', drop);
+        sock.unshift(first);
+        (first[0] === 22 ? s : plain).emit('connection', sock);
+        process.nextTick(() => sock.resume());
+      });
+    });
+    front.once('error', e => { if (e.code !== 'EADDRINUSE' && e.code !== 'EACCES') console.error(e.message); resolve(null); });
+    front.listen(CONFIG.https.port, CONFIG.host, () => {
+      httpsListening = front.address().port;
       setInterval(() => { if (tls.refresh()) s.setSecureContext({ key: tls.key, cert: tls.cert, minVersion: 'TLSv1.2' }); }, 10 * 60e3).unref();
       resolve(httpsListening);
     });
@@ -1010,6 +1116,7 @@ server.listen(CONFIG.port, CONFIG.host, async () => {
   const paired = pairing.list().length;
   console.log(CONFIG.pairing.required ? `  Pairing:      required (${paired} paired device${paired === 1 ? '' : 's'}${CONFIG.pairing.trustThisPC ? '; this PC is trusted' : ''})`
     : '  Pairing:      OFF — any device on the network can sign in');
+  await refreshDrives().catch(e => console.warn('Could not list the drives:', e.message));
   console.log('Shares:');
   for (const s of await listShares()) {
     console.log(`  ${s.id.padEnd(8)} ${s.rootPath.padEnd(22)} ${s.available ? `${(s.free / 1e9).toFixed(1)} GB free of ${(s.total / 1e9).toFixed(1)} GB` : 'UNAVAILABLE'}`);

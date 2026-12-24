@@ -196,3 +196,14 @@ test('the server certificate follows the HP’s addresses and renews before its 
     assert.ok(!currentNames({ hostname: 'x', interfaces: { a: [{ family: 'IPv4', address: '100.64.1.2' }] } }).includes('100.64.1.2'));
   } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
+
+// ---------- AT-2: http:// typed with the secure port ----------
+test('plain http on the secure port is sent on to https, never dropped', async () => {
+  const r = await req('http', 'GET', '/?a=1', { port: HTTPS_PORT, headers: { Host: `192.168.1.200:${HTTPS_PORT}` } });
+  assert.strictEqual(r.status, 302);
+  assert.strictEqual(r.headers.location, `https://192.168.1.200:${HTTPS_PORT}/?a=1`);
+  // A path that would lead to another site, and a Host that isn't one, go nowhere else.
+  const odd = await req('http', 'GET', '//evil.example/', { port: HTTPS_PORT, headers: { Host: 'hp.local' } });
+  assert.strictEqual(odd.headers.location, `https://hp.local:${HTTPS_PORT}/`);
+  assert.strictEqual((await req('http', 'GET', '/', { port: HTTPS_PORT, headers: { Host: 'a b/c' } })).status, 400);
+});

@@ -275,7 +275,7 @@ function showStartScreen() {
 // 5, 10, then every 15 s; every 30 s after two minutes) until the HP answers, so a server still starting
 // up, or a broadcast lost on Wi-Fi, needs no "Search again". Waking from sleep searches at once.
 const AUTO_RETRY_MS = [3e3, 5e3, 10e3, 15e3];
-let autoRetry = 0, attempt = 0, autoStartedAt = 0;
+let autoRetry = 0, attempt = 0, autoStartedAt = 0, lastSweepAt = 0;
 function stopAutoRetry() { clearTimeout(autoRetry); autoRetry = 0; }
 async function startSearch({ mode = 'start', lost = null, auto = false } = {}) {
   if (searching || !win) return;
@@ -289,7 +289,11 @@ async function startSearch({ mode = 'start', lost = null, auto = false } = {}) {
   sendState({ state: 'searching', step: from ? 'remembered' : 'broadcast', server: from, lost, attempt });
   let r;
   try {
-    r = await connect.search({ remembered: from, onProgress: p => sendState(Object.assign({ state: 'searching', lost, attempt }, p)) });
+    // The knock on every address of the home network: in the first 3 minutes of looking, then at most every
+    // 10 minutes (a PC away from home would otherwise scan whatever network it's on, every 30 seconds).
+    const sweepNow = !auto || Date.now() - autoStartedAt < 180e3 || Date.now() - lastSweepAt >= 600e3;
+    if (sweepNow) lastSweepAt = Date.now();
+    r = await connect.search({ remembered: from, sweep: sweepNow, onProgress: p => sendState(Object.assign({ state: 'searching', lost, attempt }, p)) });
   } catch (e) {
     r = { state: 'not-found', heard: 0, error: e.message };
   }
@@ -319,8 +323,11 @@ async function carryPairing(prev, s) {
   const jar = win.webContents.session.cookies;
   const host = a => (a.includes(':') && !a.startsWith('[') ? `[${a}]` : a);
   const have = await jar.get({ url: connect.urlFor(s) }).catch(() => []);
-  if (have.some(c => c.name === 'attic_device')) return 0; // already paired at this address
   const old = await jar.get({ url: connect.urlFor(prev) }).catch(() => []);
+  // The address used last holds this PC's current pairing. A different one left at the new address is
+  // from an earlier pairing (the HP was here before, and the PC has paired again since): replace it.
+  const oldDevice = old.find(c => c.name === 'attic_device'), newDevice = have.find(c => c.name === 'attic_device');
+  if (!oldDevice || (newDevice && newDevice.value === oldDevice.value)) return 0;
   let n = 0;
   for (const c of old) {
     if (!/^attic_/.test(c.name)) continue;
@@ -495,6 +502,17 @@ function networkInfo() {
   return { addresses, hostname: HOSTNAME };
 }
 let lidCache = { at: 0, sleeps: null };
+// Windows' firewall lets Attic in on Private (home) networks only: a network Windows calls Public (a café's,
+// or a home network Windows was never told about) keeps every other device out.
+let publicCache = { at: 0, names: [] };
+function publicNetworks() {
+  if (process.platform !== 'win32' || Date.now() - publicCache.at < 30e3) return Promise.resolve(publicCache.names);
+  return new Promise(resolve => require('child_process').execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+    "Get-NetConnectionProfile | Where-Object NetworkCategory -eq 'Public' | ForEach-Object { $_.Name }"], { windowsHide: true, timeout: 8000 }, (err, out) => {
+    publicCache = { at: Date.now(), names: err ? [] : String(out || '').split(/\r?\n/).map(x => x.trim()).filter(Boolean) };
+    resolve(publicCache.names);
+  }));
+}
 function lidSleeps() {
   if (process.platform !== 'win32' || Date.now() - lidCache.at < 60e3) return Promise.resolve(lidCache.sleeps);
   return new Promise(resolve => require('child_process').execFile('powercfg', ['/q', 'SCHEME_CURRENT', 'SUB_BUTTONS', 'LIDACTION'], { windowsHide: true, timeout: 5000 }, (err, out) => {
@@ -519,7 +537,7 @@ ipcMain.handle('server:state', async e => {
     configured: !!c, paths: mode && mode.server, newDir: NEW_SERVER_DIR, installable: app.isPackaged,
     suggestedStorage: `${drives[0] || 'C'}:\\Attic`,
     status, logs: c ? c.logs(30) : [],
-    network: Object.assign(networkInfo(), { lidSleeps: await lidSleeps() })
+    network: Object.assign(networkInfo(), { lidSleeps: await lidSleeps(), publicNetworks: await publicNetworks() })
   };
 });
 // "Keep running with the lid closed": Windows' own setting, for when plugged in only.

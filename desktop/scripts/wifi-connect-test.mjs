@@ -114,6 +114,8 @@ try {
     await send('Network.setCookie', { url: `http://${OLD}:${HTTP_PORT}/`, name: c.name, value: c.value, path: c.path, httpOnly: c.httpOnly, secure: c.secure, sameSite: c.sameSite, expires: c.expires > 0 ? c.expires : undefined });
     await send('Network.deleteCookies', { name: c.name, domain: lan.address });
   }
+  // And an old pairing from long ago is still sitting at the new address: it must not win.
+  await send('Network.setCookie', { url: `http://${os.hostname().toLowerCase()}:${HTTP_PORT}/`, name: 'attic_device', value: 'an-old-forgotten-pairing', path: '/', httpOnly: true, sameSite: 'Strict', expires: Math.floor(Date.now() / 1000) + 86400 });
   await sleep(800);
   await quit();
   // The HP is found again at a different address (here: by its PC name).

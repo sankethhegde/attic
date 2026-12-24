@@ -142,7 +142,7 @@
         const t = totals.byCategory[c] || (totals.byCategory[c] = { size: 0, count: 0 });
         t.size += p.byCategory[c].size; t.count += p.byCategory[c].count;
       }
-      return { id: s.id, name: s.name, deviceType: s.deviceType, rootPath: s.rootPath, available: s.available, lastSeenAt: s.lastSeenAt,
+      return { id: s.id, name: s.name, deviceType: s.deviceType, rootPath: s.rootPath, scope: s.scope, available: s.available, lastSeenAt: s.lastSeenAt,
         used: s.used, total: s.total, free: s.free, files: p.files, count: p.count, byCategory: p.byCategory };
     });
     totals.outside = Math.max(0, totals.used - totals.files);
@@ -533,6 +533,15 @@
       await http('DELETE', `/api/shares/${encodeURIComponent(id)}`, {});
       forgetIndex();
     },
+
+    // Whole drives, for the master only: { enabled, drives: ['C:', …] }. Leave out `enabled` to ask.
+    async wholeDrives(enabled) {
+      const r = await (enabled === undefined ? http('GET', '/api/drives') : http('PUT', '/api/drives', { enabled }));
+      if (enabled !== undefined) forgetIndex();
+      return r;
+    },
+    // Drives the HP is still reading for the first time (their files aren't in Photos, Videos… yet).
+    drivesReading: () => (index && index.data.reading) || [],
 
     // ---------- files (real, from the HP: milestone 4) ----------
     // The server sends what the disk knows; type and category are worked out here, exactly as the
@@ -947,7 +956,7 @@
     // How many files the index holds for this account, and when the drives were last walked.
     async indexInfo() {
       const ix = await fileIndex();
-      return { entries: ix.entries.length, generatedAt: ix.generatedAt };
+      return { entries: ix.entries.length, generatedAt: ix.generatedAt, reading: ix.reading || [] };
     }
   };
 

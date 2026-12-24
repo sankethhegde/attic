@@ -94,7 +94,9 @@ async function emulate(width, height) {
 
 // Everything on screen that's wider than the screen (and isn't inside something that scrolls or clips
 // it), tap targets under 40 px, and text inputs under 16 px (Safari zooms the page into those).
+// (The entrance animations are taken to their end first: a window nobody sees may never play them.)
 const MEASURE = `
+  document.getAnimations().forEach(a => { try { a.finish(); } catch (e) { /* endless ones */ } });
   const W = innerWidth, out = { W, scrollW: document.scrollingElement.scrollWidth, over: [], small: [], zoom: [] };
   const name = el => el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\\s+/).slice(0, 2).join('.') : '');
   const visible = el => { const cs = getComputedStyle(el); return cs.display !== 'none' && cs.visibility !== 'hidden' && +cs.opacity !== 0; };
@@ -236,12 +238,15 @@ try {
     await ev(`[...document.querySelectorAll('button.row')].find(r => /Tax return/.test(r.textContent)).click(); return 1`);
     await waitFor(`document.querySelector('.panel')`, 5000); await look(`details-${w}`);
     await ev(`const c = document.querySelector('#panel-close'); if (c) c.click(); return 1`);
-    // Tab labels: whole, not cut off.
-    const cut = await ev(`return [...document.querySelectorAll('.tab span')].filter(s => s.offsetParent && s.scrollWidth > s.clientWidth + 1).map(s => s.textContent)`);
-    check(`at ${w} px, every tab’s label fits (Dashboard is “Home” on a narrow phone)`, Array.isArray(cut) && !cut.length,
-      (await ev(`return [...document.querySelectorAll('.tab span')].filter(s => s.offsetParent).map(s => s.textContent).join(' · ')`)) + (cut.length ? ' — cut: ' + cut.join(', ') : ''));
+    // The side drawer: every section in it, whole, on the screen; Esc closes it and it can't be reached closed.
+    const drawer = await ev(`const d = document.querySelector('.drawer'), shut = d.inert; document.querySelector('#menu-btn').click(); await new Promise(r => setTimeout(r, 700)); document.getAnimations().forEach(a => { try { a.finish(); } catch (e) {} });
+      const r = d.getBoundingClientRect(), items = [...d.querySelectorAll('.drawer-item')];
+      const out = { shut, onScreen: r.left >= 0 && r.right <= innerWidth, items: items.map(i => i.textContent.trim()), cut: items.filter(i => i.scrollWidth > i.clientWidth + 1).length, tabs: !!document.querySelector('.tabs').offsetParent };
+      d.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); out.closed = d.inert; return out`);
+    check(`at ${w} px, the menu button opens a side drawer with every section, Settings and Sign out; Esc closes it`, drawer.shut && drawer.onScreen && !drawer.cut && !drawer.tabs && drawer.closed
+      && ['Dashboard', 'Files', 'Photos', 'Videos', 'Other', 'Devices', 'Transfers', 'Settings', 'Sign out'].every(x => drawer.items.includes(x)), JSON.stringify(drawer));
   }
-  // 4. Desktop-only actions are gone; toasts sit above the tab bar.
+  // 4. Desktop-only actions are gone; toasts stay on the screen.
   await emulate(390, 844);
   await go('#/devices');
   await ev(`[...document.querySelectorAll('button')].find(x => /Send a file/.test(x.textContent)).click(); return 1`);
@@ -255,8 +260,8 @@ try {
   const d = dash ? JSON.parse(dash) : {};
   check('a phone isn’t offered what it can’t do: no Choose a folder, no Drag files here, no Publish an update', sendBtns.files && !sendBtns.folder && !d.drag && d.browse === 'Choose photos or files' && publish === 'false',
     `${JSON.stringify(sendBtns)} ${dash} publish visible ${publish}`);
-  const toast = await ev(`Attic.ui.toast('A toast'); await new Promise(r => setTimeout(r, 900)); /* after its 0.2 s rise */ const t = document.querySelector('.toasts').getBoundingClientRect() /* the stack, not a toast mid-rise */, b = document.querySelector('.tabs').getBoundingClientRect(); return { toast: Math.round(t.bottom), tabs: Math.round(b.top) }`);
-  check('toasts sit above the tab bar', toast.toast <= toast.tabs, JSON.stringify(toast));
+  const toast = await ev(`Attic.ui.toast('A toast'); await new Promise(r => setTimeout(r, 900)); /* after its 0.2 s rise */ const t = document.querySelector('.toasts').getBoundingClientRect() /* the stack, not a toast mid-rise */, h = innerHeight; return { toast: Math.round(t.bottom), screen: h }`);
+  check('toasts stay on the screen, clear of the bottom edge', toast.toast <= toast.screen - 12, JSON.stringify(toast));
 
   // 5. 4-2: a big "video" from the camera roll, uploaded and sent in pieces over a slow Wi-Fi that drops.
   const video = path.join(tmp, 'IMG_0420.MOV'), clip = path.join(tmp, 'IMG_0421.MOV');

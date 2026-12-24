@@ -1,17 +1,29 @@
-/* Attic — Phase 1A interface. Every colour is a token with a light and a dark value. */
+/* Attic — the "Lantern" look (Dec 2026). Every colour is a token with a light and a dark value.
+   Fonts are served by the HP itself (assets/fonts, SIL Open Font License), never from the internet. */
+@font-face { font-family: "Inter"; font-style: normal; font-display: swap; font-weight: 100 900;
+  src: url(../assets/fonts/inter-latin-wght-normal.woff2) format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Inter"; font-style: normal; font-display: swap; font-weight: 100 900;
+  src: url(../assets/fonts/inter-latin-ext-wght-normal.woff2) format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: "Bricolage Grotesque"; font-style: normal; font-display: swap; font-weight: 200 800;
+  src: url(../assets/fonts/bricolage-grotesque-latin-wght-normal.woff2) format("woff2"); }
 
 :root {
   color-scheme: light;
-  --bg: #f5f6f8;
+  --bg: #f3f2fa;
   --surface: #ffffff;
-  --surface-2: #f0f2f5;
+  --surface-2: #ebe9f7;
   --surface-glass: rgba(255, 255, 255, 0.86);
-  --field: #f3f4f7;
-  --ink: #15171c;
-  --muted: #565c6b;
-  --faint: #8a90a0;
-  --line: #d9dce3;
-  --line-soft: #e8eaef;
+  --field: #f1f0f9;
+  --ink: #191733;
+  --muted: #57547a;
+  --faint: #8986a8;
+  --line: #d8d5ec;
+  --line-soft: #e6e4f3;
+  /* Lantern: what's selected glows amber (focus stays indigo). */
+  --glow: #c27803;
+  --glow-soft: rgba(245, 181, 68, 0.16);
   --accent: #4338ca;
   --accent-hover: #3730a3;
   --accent-ink: #ffffff;
@@ -32,8 +44,8 @@
   --scrim-edge: rgba(10, 12, 28, 0.12);
   --shadow-card: 0 24px 60px rgba(16, 18, 40, 0.28);
   --shadow-pop: 0 10px 30px rgba(16, 18, 40, 0.16), 0 2px 6px rgba(16, 18, 40, 0.08);
-  --skeleton: #e9ebf0;
-  --skeleton-hi: #f4f5f8;
+  --skeleton: #e7e5f3;
+  --skeleton-hi: #f3f2fa;
 
   --cat-photos: #2a78d6;
   --cat-videos: #eb6834;
@@ -41,15 +53,18 @@
   --cat-documents: #eda100;
   --cat-archives: #6250d6;
   --cat-other: #008300;
-  --cat-free: #dfe2e8;
+  --cat-free: #e3e1f1;
   /* Data on the drives that isn't in a share: hatched grey, distinct from free space and from every type. */
   --cat-outside: repeating-linear-gradient(135deg, #a9afbb 0 4px, #c6cad3 4px 8px);
 
-  --font: Manrope, system-ui, -apple-system, "Segoe UI", "Noto Sans Kannada", "Noto Sans Devanagari", "Nirmala UI", sans-serif;
+  --font: Inter, system-ui, -apple-system, "Segoe UI", "Noto Sans Kannada", "Noto Sans Devanagari", "Nirmala UI", sans-serif;
+  --display: "Bricolage Grotesque", Inter, system-ui, sans-serif;
   --mono: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospace;
   --r-sm: 8px;
   --r-md: 12px;
-  --r-lg: 22px;
+  --r-lg: 24px;
+  --r-card: 20px;
+  --ctl-h: 36px;
   --header-h: 60px;
   --tabs-h: 48px;
 }
@@ -57,29 +72,29 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --bg: #0f1115; --surface: #171a21; --surface-2: #1e222b; --surface-glass: rgba(23, 26, 33, 0.84); --field: #1c2029;
-    --ink: #eceef3; --muted: #a3a9b8; --faint: #7d8494; --line: #343947; --line-soft: #262a34;
+    --bg: #121027; --surface: #1b1838; --surface-2: #252250; --surface-glass: rgba(27, 24, 56, 0.86); --field: #201d42;
+    --ink: #efeefe; --muted: #aeaad0; --faint: #7f7ba8; --line: #36325f; --line-soft: #29264c; --glow: #f5b544; --glow-soft: rgba(245, 181, 68, 0.14);
     --accent: #a5b4fc; --accent-hover: #c7d2fe; --accent-ink: #14123a; --accent-tint: #262a52; --accent-soft: rgba(165, 180, 252, 0.1);
     --master: #f0abfc; --master-hover: #f5c6fd; --master-tint: #3b1a40;
     --danger: #ff8a80; --danger-tint: #3a1d1c; --warning: #fdb022; --warning-fill: #fdb022; --warning-tint: #33270f; --critical-fill: #e66767; --success: #6fd49a;
     --focus-ring: rgba(165, 180, 252, 0.35); --scrim-center: rgba(4, 5, 12, 0.62); --scrim-edge: rgba(4, 5, 12, 0.25);
     --shadow-card: 0 24px 60px rgba(0, 0, 0, 0.55); --shadow-pop: 0 10px 30px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.3);
-    --skeleton: #20242d; --skeleton-hi: #2a2f3a;
-    --cat-photos: #3987e5; --cat-videos: #d95926; --cat-audio: #199e70; --cat-documents: #c98500; --cat-archives: #9085e9; --cat-other: #008300; --cat-free: #2b303b;
+    --skeleton: #221f45; --skeleton-hi: #2c2958;
+    --cat-photos: #3987e5; --cat-videos: #d95926; --cat-audio: #199e70; --cat-documents: #c98500; --cat-archives: #9085e9; --cat-other: #008300; --cat-free: #2a2752;
     --cat-outside: repeating-linear-gradient(135deg, #555c6b 0 4px, #3d4350 4px 8px);
   }
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #0f1115; --surface: #171a21; --surface-2: #1e222b; --surface-glass: rgba(23, 26, 33, 0.84); --field: #1c2029;
-  --ink: #eceef3; --muted: #a3a9b8; --faint: #7d8494; --line: #343947; --line-soft: #262a34;
+  --bg: #121027; --surface: #1b1838; --surface-2: #252250; --surface-glass: rgba(27, 24, 56, 0.86); --field: #201d42;
+  --ink: #efeefe; --muted: #aeaad0; --faint: #7f7ba8; --line: #36325f; --line-soft: #29264c; --glow: #f5b544; --glow-soft: rgba(245, 181, 68, 0.14);
   --accent: #a5b4fc; --accent-hover: #c7d2fe; --accent-ink: #14123a; --accent-tint: #262a52; --accent-soft: rgba(165, 180, 252, 0.1);
   --master: #f0abfc; --master-hover: #f5c6fd; --master-tint: #3b1a40;
   --danger: #ff8a80; --danger-tint: #3a1d1c; --warning: #fdb022; --warning-fill: #fdb022; --warning-tint: #33270f; --critical-fill: #e66767; --success: #6fd49a;
   --focus-ring: rgba(165, 180, 252, 0.35); --scrim-center: rgba(4, 5, 12, 0.62); --scrim-edge: rgba(4, 5, 12, 0.25);
   --shadow-card: 0 24px 60px rgba(0, 0, 0, 0.55); --shadow-pop: 0 10px 30px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.3);
-  --skeleton: #20242d; --skeleton-hi: #2a2f3a;
-  --cat-photos: #3987e5; --cat-videos: #d95926; --cat-audio: #199e70; --cat-documents: #c98500; --cat-archives: #9085e9; --cat-other: #008300; --cat-free: #2b303b;
+  --skeleton: #221f45; --skeleton-hi: #2c2958;
+  --cat-photos: #3987e5; --cat-videos: #d95926; --cat-audio: #199e70; --cat-documents: #c98500; --cat-archives: #9085e9; --cat-other: #008300; --cat-free: #2a2752;
   --cat-outside: repeating-linear-gradient(135deg, #555c6b 0 4px, #3d4350 4px 8px);
 }
 
@@ -88,13 +103,16 @@
 html, body { height: 100%; }
 body {
   margin: 0; background: var(--bg); color: var(--ink);
-  font: 500 15px/22px var(--font); -webkit-font-smoothing: antialiased;
+  font: 450 15px/22px var(--font); -webkit-font-smoothing: antialiased;
+  font-feature-settings: "cv11", "ss01"; /* Inter's single-storey a and open digits */
 }
 button, input, select, textarea { font: inherit; color: inherit; }
 a { color: var(--accent); text-underline-offset: 2px; }
 h1, h2, h3 { margin: 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.mono { font-family: var(--mono); font-size: 13px; font-variant-numeric: tabular-nums; }
+/* Figures, addresses and paths: Inter's even-width digits (a code font only where it's code: logs, fingerprints). */
+.mono { font-variant-numeric: tabular-nums; font-weight: 550; letter-spacing: -.1px; }
+.fp, .srv-log { font-family: var(--mono); }
 .muted { color: var(--muted); }
 .ic { width: 20px; height: 20px; flex: none; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -975,3 +993,136 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .set-row .ctl .plain-input, .set-row .ctl .plain-select, .set-row .ctl textarea { max-width: 100%; }
 .settings { grid-template-columns: minmax(0, 1fr); } /* a long address can't widen every card */
 .set-row .lbl { min-width: 0; overflow-wrap: anywhere; }
+
+/* ======================================================================================================
+   Lantern (Dec 2026, design C): Inter for reading, Bricolage Grotesque for headings, every control 36 px
+   and pill-shaped, a deep indigo in the dark, and what's selected glows amber. Sentence-case labels.
+   ====================================================================================================== */
+h1, h2, h3, .brand-word, .hero-num, .date-head, .group-head { font-family: var(--display); }
+.page-head h1 { font-size: 26px; line-height: 32px; font-weight: 800; letter-spacing: -.5px; }
+.card h2, .settings h2, .dialog h2 { font-weight: 700; letter-spacing: -.2px; }
+.state h3 { font-weight: 700; }
+.login-card h1 { font-size: 28px; letter-spacing: -.6px; }
+.brand-word { font-weight: 800; letter-spacing: -.6px; }
+.panel-head h2 { font-family: var(--font); font-weight: 650; letter-spacing: -.1px; } /* a file name reads better in Inter */
+.date-head { font-size: 19px; font-weight: 700; letter-spacing: -.3px; }
+.date-head .n, .group-head .n { font-family: var(--font); }
+
+/* No shouting labels: sentence case, a touch smaller and quieter. */
+.master-pill, .mode-badge, .settings .scope, .share-row.head, .sort-btn, .dl-head, .ta-k, .dev-k,
+.field input:focus + label, .field input:not(:placeholder-shown) + label, .field select + label {
+  text-transform: none; letter-spacing: 0;
+}
+.sort-btn, .share-row.head, .dl-head { font-size: 12.5px; font-weight: 600; }
+.master-pill { font-weight: 700; font-size: 12.5px; }
+
+/* Controls: one height, rounded ends. */
+.btn { height: var(--ctl-h); padding: 0 16px; border-radius: 999px; font-weight: 600; font-size: 14px; border-width: 1px; }
+.btn-sm { height: 32px; padding: 0 12px; border-radius: 999px; font-size: 13px; }
+.btn-secondary { background: var(--surface); }
+.btn-secondary:hover:not(:disabled) { background: var(--surface-2); border-color: var(--line); }
+.icon-btn { width: var(--ctl-h); height: var(--ctl-h); border-radius: 999px; }
+.plain-input, .plain-select { height: var(--ctl-h); border-radius: 999px; border-width: 1px; padding: 0 14px; background: var(--surface); }
+.plain-select { appearance: none; -webkit-appearance: none; padding-right: 34px; cursor: pointer;
+  background: var(--surface) var(--chev) no-repeat right 12px center / 14px 14px; }
+:root { --chev: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2357547a' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); }
+:root[data-theme="dark"] { --chev: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23aeaad0' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --chev: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23aeaad0' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); } }
+textarea.plain-input { border-radius: var(--r-md); height: auto; padding: 10px 14px; }
+.seg { height: var(--ctl-h); padding: 3px; border-radius: 999px; }
+.seg button { height: 30px; border-radius: 999px; font-weight: 600; padding: 0 12px; }
+.search input { height: var(--ctl-h); border-radius: 999px; border-width: 1px; background: var(--surface); padding-left: 38px; }
+.search .ic { left: 13px; }
+.crumb { border-radius: 999px; padding: 4px 9px; }
+
+/* The frame: header and sections on the page's own colour; the open section is a filled pill. */
+.header { background: var(--bg); border-bottom: 0; }
+.header .home { border-radius: 999px; }
+.tabs { background: var(--bg); height: auto; padding: 4px 16px 12px; gap: 4px; align-items: center; border-bottom: 1px solid var(--line-soft); }
+.tab { height: 34px; padding: 0 14px; border-radius: 999px; font-weight: 550; font-size: 14px; }
+.tab:hover { background: var(--surface-2); }
+.tab[aria-current="page"] { background: var(--ink); color: var(--bg); }
+.tab[aria-current="page"]::after { display: none; }
+.tab-more { display: none; border: 0; font: inherit; }
+.menu { border-radius: 16px; padding: 6px; }
+.menu-item { border-radius: 10px; }
+.menu-item[aria-current="page"] { color: var(--accent); background: var(--accent-soft); }
+
+/* Surfaces. */
+.card { border-radius: var(--r-card); padding: 20px 22px; }
+.panel { border-radius: var(--r-card); }
+.dialog { border-radius: var(--r-lg); }
+.banner { border-radius: 14px; }
+.toast { border-radius: 999px; padding: 10px 18px; }
+.list-head { background: var(--bg); }
+
+/* Storage, the "shelf": a big figure and a thick bar coloured by type. */
+.hero-num { font-size: 46px; line-height: 50px; letter-spacing: -1.2px; }
+.hero-num small { font-family: var(--font); font-size: 15px; font-weight: 500; letter-spacing: 0; }
+.segbar { height: 18px; border-radius: 9px; gap: 3px; background: transparent; }
+.segbar .s:first-child { border-radius: 9px 0 0 9px; }
+.segbar .s:last-child { border-radius: 0 9px 9px 0; }
+.segbar .s:only-child { border-radius: 9px; }
+.segbar-wrap { border-radius: 14px; }
+.meter { height: 8px; }
+
+/* Media: bigger, rounder tiles. */
+.ptile { border-radius: 14px; }
+.ptile:hover { filter: none; box-shadow: 0 0 0 3px var(--glow-soft); }
+.vcard, .otile, .ftile, .dev-card { border-radius: 18px; }
+.vcard:hover, .otile:hover, .ftile:hover { border-color: var(--glow); }
+.vcard .poster { border-radius: 0; }
+.vcard .dur { font-family: var(--font); font-variant-numeric: tabular-nums; border-radius: 999px; padding: 4px 8px; }
+.otile-ext { font-family: var(--font); }
+.otile-icon { border-radius: 12px; }
+
+/* Selected = amber glow; focus keeps the indigo ring, so the two never look alike. */
+.row.selected { background: var(--glow-soft); box-shadow: inset 0 0 0 1.5px var(--glow); }
+.ftile.selected { box-shadow: 0 0 0 2px var(--glow); }
+.bg-thumb.sel { box-shadow: 0 0 0 3px var(--glow); }
+.bg-thumb .sel-mark { background: var(--glow); color: #1b1300; }
+.mode-choice.on { border-color: var(--glow); box-shadow: inset 0 0 0 1px var(--glow); }
+.row { border-radius: 12px; }
+
+/* Phones: a floating bar with four places (three sections and More), always dark, the open one in amber. */
+@media (max-width: 720px) {
+  :root { --bar-bg: #191733; --bar-ink: rgba(239, 238, 254, .68); }
+  :root[data-theme="dark"] { --bar-bg: #2b2860; }
+  .tabs {
+    left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right)); bottom: calc(10px + env(safe-area-inset-bottom));
+    height: 62px; padding: 0 6px; border: 0; border-radius: 999px; background: var(--bar-bg); box-shadow: 0 12px 30px rgba(10, 8, 40, .35);
+    justify-content: space-between; gap: 2px;
+  }
+  .tab { height: 50px; border-radius: 999px; color: var(--bar-ink); font-size: 11px; font-weight: 600; gap: 3px; flex-direction: column; justify-content: center; }
+  .tab:hover { background: transparent; color: #efeefe; }
+  .tab[aria-current="page"] { background: rgba(245, 181, 68, .16); color: #f5b544; }
+  .tab-extra { display: none; }
+  .tab-more { display: flex; cursor: pointer; background: none; }
+  .tab .ic { width: 22px; height: 22px; }
+  .shell { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
+  .toasts { bottom: calc(86px + env(safe-area-inset-bottom)); }
+  .page-head h1 { font-size: 24px; line-height: 30px; }
+  .hero-num { font-size: 36px; line-height: 40px; }
+  .card { border-radius: 18px; }
+}
+@media (max-width: 720px) and (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bar-bg: #2b2860; } }
+/* Four places fit their full names, even on a small phone. */
+@media (max-width: 420px) { .tab { font-size: 11px; letter-spacing: 0; padding: 0 4px; } }
+
+/* Touch screens keep their larger targets. */
+@media (pointer: coarse) {
+  .btn { height: 44px; }
+  .btn-sm { height: 40px; }
+  .plain-input, .plain-select { height: 44px; }
+  .seg { height: 46px; }
+  .seg button { height: 40px; }
+  .icon-btn { width: 44px; height: 44px; }
+  .search input { height: 44px; }
+  .search .ic { top: 13px; }
+}
+/* Phones: a page's controls stay on one row that scrolls sideways, so the photos start higher up. */
+@media (max-width: 720px) {
+  .page-head .toolbar { flex-wrap: nowrap; width: calc(100% + 32px); margin: 0 -16px; padding: 2px 16px 4px; overflow-x: auto; scrollbar-width: none; }
+  .page-head .toolbar::-webkit-scrollbar { display: none; }
+  .page-head .toolbar > * { flex: none; }
+}

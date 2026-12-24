@@ -240,7 +240,8 @@ function createPeople({ dataDir, files: getFiles, safePath: getSafePath, masterV
         // A small preview for grids: the JPEG's own thumbnail when it has one (no image library on the HP).
         if (query.get('size') && /\.jpe?g$/i.test(rel)) {
           const head = Buffer.alloc(Math.min(f.size, 256 * 1024));
-          await f.handle.read(head, 0, head.length, 0);
+          try { await f.handle.read(head, 0, head.length, 0); }
+          catch (e) { await f.handle.close().catch(() => {}); throw e; } // don't keep the file open after a failed read
           const thumb = exifThumbnail(head);
           if (thumb) {
             await f.handle.close();

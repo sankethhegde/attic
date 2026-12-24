@@ -105,6 +105,12 @@
     return `<div class="banner banner-warning" role="status">${U.icon('alert')}<span>Closing this PC’s lid puts it to sleep, and the other devices lose Attic until it wakes. Attic Hub already stops it sleeping when idle.</span>
       <button type="button" class="btn btn-secondary btn-sm" data-act="lid">Keep running with the lid closed</button></div>`;
   }
+  // The firewall rules Attic adds cover Private networks only (not a café's Wi-Fi).
+  function publicHTML() {
+    const n = st.network;
+    if (!n || !n.publicNetworks || !n.publicNetworks.length) return '';
+    return `<div class="banner banner-warning" role="status">${U.icon('alert')}<span>Windows treats <b>${n.publicNetworks.map(U.esc).join(', ')}</b> as a public network, so the other devices can’t reach Attic on it. If it’s your home network, set it to Private: Settings → Network &amp; internet → Wi-Fi (or Ethernet) → its properties → Private network.</span></div>`;
+  }
   function actionsHTML(s) {
     const t = s.task, running = !!s.server, b = (a, label, kind, icon) => `<button type="button" class="btn btn-${kind}" data-act="${a}">${icon ? U.icon(icon) : ''}${label}</button>`;
     const out = [];
@@ -139,6 +145,7 @@
       ${banner()}
       ${updateHTML()}
       ${lidHTML()}
+      ${publicHTML()}
       ${!st.installable ? `<div class="banner banner-info">${U.icon('info')}<span>This is a development copy. It can start the server for now; installing the service is done from the installed Attic Hub.</span></div>` : ''}
       ${statusRows(s)}
       ${actionsHTML(s)}

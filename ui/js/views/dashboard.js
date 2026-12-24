@@ -30,8 +30,9 @@
     shell.setLocation('<span class="title">Dashboard</span>');
     shell.setSearch(null);
     main.innerHTML = `<div class="page"><div class="page-head"><h1>Dashboard</h1><span class="grow"></span>
-      <div class="refresh"><span id="checked" aria-live="polite"></span><button class="btn btn-secondary btn-sm" id="refresh">${U.icon('refresh')}Refresh</button></div></div>
+      <div class="refresh"><span id="checked" class="sr-only" aria-live="polite"></span><button class="btn btn-secondary btn-sm" id="refresh">${U.icon('refresh')}Refresh</button></div></div>
       <div id="banners"></div>
+      <div class="kpis" id="kpis" aria-label="At a glance">${'<div class="kpi skel"></div>'.repeat(4)}</div>
       <div class="dash">
         <section class="card" id="hub-strip" aria-labelledby="hs-h"><div class="skel" style="height:56px"></div></section>
         <section class="card" id="summary" aria-labelledby="sum-h"><div class="skel" style="height:120px"></div></section>
@@ -47,8 +48,8 @@
       btn.disabled = true;
       try {
         const s = await api.getStorage({ fresh });
-        drawSummary(s); drawShares(s); drawTypes(s); drawOwners(s); drawBanners(s);
-        main.querySelector('#checked').textContent = 'Updated ' + U.timeOnly(s.checkedAt);
+        drawKpis(s); drawSummary(s); drawShares(s); drawTypes(s); drawOwners(s); drawBanners(s);
+        main.querySelector('#checked').textContent = btn.title = 'Updated ' + U.timeOnly(s.checkedAt);
         return s;
       } catch (e) {
         ['#summary', '#per-share', '#by-type', '#by-owner'].forEach(id => { const el = main.querySelector(id); el.innerHTML = ui.errorState(e, 'retry' + id.slice(1)); el.querySelector('button').onclick = refresh; });
@@ -63,6 +64,16 @@
         `<div class="banner banner-danger" role="alert">${U.icon('alert')}<span><b>${U.esc(x.name)}</b> has only ${U.formatBytes(x.free)} free (${U.formatPct(U.pct(x.free, x.total))}).${x.available ? ' Free up space before it fills completely.' : ' Last known figures — the drive is unavailable.'}</span></div>`).join('');
     }
 
+    // The bright tiles at the top: what's here, each opening its own section.
+    function drawKpis(s) {
+      const of = c => (s.totals.byCategory[c] || { count: 0, size: 0 });
+      const tile = (href, cat, icon, n, label, sub) => `<a class="kpi" href="${href}" style="--c:${cat}">${U.icon(icon)}<b class="mono">${U.formatCount(n)}</b><span>${label}</span><small>${sub}</small></a>`;
+      main.querySelector('#kpis').innerHTML = tile('#/files', color('archives'), 'folder', s.totals.count, 'Files', `on ${s.shares.length} share${s.shares.length === 1 ? '' : 's'}`)
+        + tile('#/photos', color('photos'), 'photo', of('photos').count, 'Photos', U.formatBytes(of('photos').size))
+        + tile('#/videos', color('videos'), 'video', of('videos').count, 'Videos', U.formatBytes(of('videos').size))
+        + tile('#/other', color('audio'), 'doc', s.totals.count - of('photos').count - of('videos').count, 'Everything else', U.formatBytes(Math.max(0, s.totals.files - of('photos').size - of('videos').size)));
+    }
+
     // Used and free are the drives' own figures. Files in the shares are coloured by type; whatever else
     // the drives hold (Windows, programs, folders outside the shares) is one band of its own.
     function drawSummary(s) {
@@ -70,18 +81,30 @@
       const segs = s.segments.map(g => ({ key: g.category, size: g.size, count: g.count }))
         .concat(t.outside ? [{ key: 'outside', size: t.outside }] : [], [{ key: 'free', size: Math.max(0, t.total - t.used) }]);
       main.querySelector('#summary').innerHTML = `
-        <div class="card-head"><h2 id="sum-h">Storage across all shares</h2></div>
+        <div class="sum-grid"><div class="sum-text"><div class="card-head"><h2 id="sum-h">Storage across all shares</h2></div>
         <div class="hero-num">${U.formatBytes(t.used)} <small>of ${U.formatBytes(t.total)} used${t.drives > 1 ? ` on ${t.drives} drives` : t.drives === 1 ? ' on 1 drive' : ''}</small></div>
         <div class="status-line"><b style="font-size:17px">${U.formatPct(p)}</b>${statusTag(p)}<a class="muted dash-link" style="font-size:13px" href="#/files">${U.formatCount(t.count)} files on ${s.shares.length} shares</a></div>
         <div class="segbar-wrap ${level(p)}"><div class="segbar" role="img" aria-label="${segs.map(x => `${U.CATEGORY_LABEL[x.key]} ${U.formatBytes(x.size)}`).join(', ')}">
           ${segs.map(x => `<span class="s" data-k="${x.key}" style="flex:${x.size} 1 0;background:${color(x.key)}"></span>`).join('')}</div></div>
-        <p class="muted" style="font-size:12.5px;margin:10px 0 0">Files in your shares are coloured by type, matching <a href="#by-type" id="to-type">Storage by type</a> below.${t.outside ? ' The hatched band is other data on the same drives.' : ''} The grey end is free space.</p>`;
+        <p class="muted" style="font-size:12.5px;margin:10px 0 0">Files in your shares are coloured by type, matching <a href="#by-type" id="to-type">Storage by type</a> below.${t.outside ? ' The hatched band is other data on the same drives.' : ''} The grey end is free space.</p></div>
+        <div class="core" aria-hidden="true" title="Drag to turn"></div></div>`;
       const bar = main.querySelector('#summary .segbar');
+      const tipFor = x => `<div class="t"><span class="sw" style="background:${color(x.key)}"></span>${U.CATEGORY_LABEL[x.key]}</div><div class="mono">${U.formatBytes(x.size)}</div><div class="muted">${U.formatPct(U.pct(x.size, t.total))} of capacity</div>`;
+      const opens = x => x && x.key !== 'outside' && x.key !== 'free' && x.count != null;
+      ui.storageCore(main.querySelector('#summary .core'), segs.filter(x => x.size > 0).map(x => ({ key: x.key, size: x.size, color: x.key === 'outside' ? 'var(--faint)' : color(x.key) })), {
+        onHover: (k, ev) => {
+          const x = segs.find(g => g.key === k);
+          bar.classList.toggle('dim', !!x);
+          bar.querySelectorAll('.s').forEach(b => b.classList.toggle('hot', b.dataset.k === k));
+          if (x) showTip(ev, tipFor(x)); else hideTip();
+        },
+        onPick: k => { if (opens(segs.find(g => g.key === k))) { hideTip(); ctx.go('#/dashboard/' + k); } }
+      });
       bar.querySelectorAll('.s').forEach(el => {
         const x = segs.find(g => g.key === el.dataset.k);
-        el.onmousemove = ev => showTip(ev, `<div class="t"><span class="sw" style="background:${color(x.key)}"></span>${U.CATEGORY_LABEL[x.key]}</div><div class="mono">${U.formatBytes(x.size)}</div><div class="muted">${U.formatPct(U.pct(x.size, t.total))} of capacity</div>`);
+        el.onmousemove = ev => showTip(ev, tipFor(x));
         el.onmouseleave = hideTip;
-        if (U.CATEGORY_LABEL[x.key] && x.key !== 'outside' && x.key !== 'free' && x.count != null) {
+        if (opens(x)) {
           el.classList.add('go');
           el.onclick = () => { hideTip(); ctx.go('#/dashboard/' + x.key); };
         }

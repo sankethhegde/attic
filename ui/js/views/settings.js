@@ -4,7 +4,7 @@
   const { util: U, api, ui, background } = root.Attic;
 
   // The interface's version: the desktop tool's when it runs there; the HP serves the same files.
-  const VERSION = '0.13.1';
+  const VERSION = '0.15.0';
   const HUB_REQUIREMENTS_URL = 'https://claude.ai/artifact/PAvQYsCeT2cKm1oApbtzJv';
   const GUIDE_URL = 'https://claude.ai/artifact/1AXNgGjN22Pcmm2HtCqa3p';
 
@@ -101,6 +101,8 @@
         <div class="card-head" style="margin-bottom:4px"><h2 id="h-sh">Shares <span class="scope">Master</span></h2><span class="grow"></span><button class="btn btn-secondary btn-sm" id="add-share">${U.icon('plus')}Add share</button></div>
         <p class="muted" style="font-size:13px;margin:0 0 6px">Folders on the HP that Attic serves. Changes are saved to the server and apply straight away.</p>
         <div id="shares"><div class="skel" style="height:120px"></div></div>
+        <div class="set-row"><div class="lbl">All drives (only you)<small id="drv-note">Every drive on the HP in Files, for the master account. Other accounts never see them.</small></div>
+          <div class="ctl"><label class="check"><input type="checkbox" id="drv-on" disabled> On</label></div></div>
       </section>
 
       <section class="card" aria-labelledby="h-dev">
@@ -455,6 +457,16 @@
       };
       drawShares();
       main.querySelector('#add-share').onclick = () => shareDialog(null, drawShares);
+      const drv = main.querySelector('#drv-on'), drvNote = main.querySelector('#drv-note');
+      const showDrives = d => { drv.checked = d.enabled; drv.disabled = false;
+        drvNote.textContent = d.enabled ? `On: ${d.drives.join(', ')} in Files, and their photos, videos and documents in the other tabs. Only the master account sees them, so keep its password strong. Windows’ own folders can’t be changed.`
+          : 'Every drive on the HP in Files, for the master account, without adding a share for each folder. Other accounts never see them.'; };
+      api.wholeDrives().then(showDrives).catch(e => { drvNote.textContent = e.message; });
+      drv.onchange = async () => {
+        drv.disabled = true;
+        try { const d = await api.wholeDrives(drv.checked); showDrives(d); ui.toast(d.enabled ? 'All drives are in Files' : 'Whole drives turned off'); }
+        catch (e) { drv.checked = !drv.checked; drv.disabled = false; ui.toast(e.message, 'error'); }
+      };
       main.querySelector('#export').onclick = async () => {
         const data = await api.exportSettings();
         const a = document.createElement('a');
@@ -512,13 +524,14 @@
         main.querySelector('#ph-steps').innerHTML = ui.secureSteps(tls);
       });
     }
-    api.indexInfo().then(i => { const el = main.querySelector('#ix'); if (el) el.textContent = `${U.formatCount(i.entries)} files you can see, drives last read ${U.absDate(i.generatedAt, true)}.`; }).catch(() => {});
+    api.indexInfo().then(i => { const el = main.querySelector('#ix'); if (el) el.textContent = `${U.formatCount(i.entries)} files you can see, drives last read ${U.absDate(i.generatedAt, true)}.${i.reading.length ? ` Still reading ${i.reading.join(', ')} for the first time.` : ''}`; }).catch(() => {});
 
     async function drawShares() {
       const box = main.querySelector('#shares');
       let list;
       try { list = await api.listShares(); }
       catch (e) { box.innerHTML = ui.errorState(e, 'retry-sh'); box.querySelector('#retry-sh').onclick = drawShares; return; }
+      list = list.filter(x => !x.wholeDrive); // those have the switch below
       box.innerHTML = list.length ? list.map(x => `<div class="share-cfg">
           <span style="color:var(--muted)">${U.shareIcon(x.deviceType)}</span>
           <span style="min-width:0"><b>${U.esc(x.name)}</b>${x.available ? '' : ` <span class="tag">${U.icon('cloudOff')}Unavailable</span>`}</span>

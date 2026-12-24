@@ -35,7 +35,7 @@
   // play: start at once (one tap from Videos, or Play in Files: feedback 1).
   function detailDialog(ctx, e, shares, play) {
     const share = shares.find(s => s.id === e.share) || { name: e.share, rootPath: '' };
-    const full = share.rootPath + '\\' + U.joinPath(e.path, e.name).replace(/\//g, '\\');
+    const full = share.rootPath.replace(/\\$/, '') + '\\' + U.joinPath(e.path, e.name).replace(/\//g, '\\');
     const isVideo = e.category === 'videos', isAudio = e.category === 'audio';
     // Played straight from the HP; the browser fetches only what it plays, in ranges. A format the browser
     // can't play (some .mov or .flac files) says so, and the file can still be downloaded.
@@ -109,7 +109,7 @@
 
     let shares = [];
     main.innerHTML = `<div class="page"><div class="page-head"><h1>${conf.title}</h1><span class="muted" id="mcount"></span><span class="grow"></span>
-      <div class="toolbar">
+      <div class="toolbar h-scroll">
         <label class="sr-only" for="mshare">Share</label><select class="plain-select" id="mshare"><option value="">All shares</option></select>
         <label class="sr-only" for="msort">Sort</label><select class="plain-select" id="msort">
           <option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="name">Name A–Z</option></select>
@@ -156,8 +156,8 @@
       const folderName = fo => fo.path ? fo.path.split('/').pop() : shareName(fo.share);
       const folderWhere = fo => shareName(fo.share) + (fo.path ? ' / ' + fo.path : '');
       main.querySelector('#mcount').textContent = folders ? `${U.formatCount(folders.length)} folder${folders.length === 1 ? '' : 's'}` : `${U.formatCount(view.length)} ${conf.noun}${view.length === 1 ? '' : 's'}`;
-      const off = shares.filter(s => !s.available);
-      const note = off.length ? `<div class="banner banner-warning">${U.icon('cloudOff')}<span>${off.map(s => U.esc(s.name)).join(', ')} ${off.length === 1 ? 'is' : 'are'} unavailable, so ${off.length === 1 ? 'its' : 'their'} ${conf.noun}s aren’t shown.</span></div>` : '';
+      const off = shares.filter(s => !s.available), busy = api.drivesReading();
+      const note = (busy.length ? `<div class="banner banner-info">${U.icon('info')}<span>The HP is still reading ${busy.map(U.esc).join(', ')} for the first time. More ${conf.noun}s will show when you come back to this page.</span></div>` : '') + (off.length ? `<div class="banner banner-warning">${U.icon('cloudOff')}<span>${off.map(s => U.esc(s.name)).join(', ')} ${off.length === 1 ? 'is' : 'are'} unavailable, so ${off.length === 1 ? 'its' : 'their'} ${conf.noun}s aren’t shown.</span></div>` : '');
       if (!all.length) { body.innerHTML = note + ui.empty({ icon: conf.icon, title: `No ${conf.noun}s yet`, text: conf.empty }); return; }
       if (!view.length) {
         body.innerHTML = note + ui.empty({ icon: 'search', title: 'No matches', text: q ? `No ${conf.noun}s have “${ts.query}” in their name${ts.share ? ' on this share' : ''}.` : `This share has no ${conf.noun}s.`,
@@ -179,7 +179,7 @@
         const h = Math.round(tileW * (tab === 'videos' ? 9 / 16 : 1) + 58) + gap;
         for (let i = 0; i < folders.length; i += cols) rows.push({ key: 'f' + i, h, folders: folders.slice(i, i + cols), cols, gap });
       } else if (tab === 'photos') {
-        const gap = 6, target = PHOTO_SIZES[state.settings.photoSize] * (mobile ? 0.7 : 1);
+        const gap = mobile ? 6 : 10, target = PHOTO_SIZES[state.settings.photoSize] * (mobile ? 0.7 : 1);
         const cols = Math.max(3, Math.floor((w + gap) / (target + gap)));
         const tile = (w - gap * (cols - 1)) / cols;
         const groups = [];
@@ -190,7 +190,7 @@
         }
         groups.forEach((g, gi) => {
           rows.push({ key: 'h' + gi, h: gi ? 52 : 36, head: g });
-          for (let i = 0; i < g.items.length; i += cols) rows.push({ key: 'g' + gi + 'r' + i, h: tile + gap, items: g.items.slice(i, i + cols), cols });
+          for (let i = 0; i < g.items.length; i += cols) rows.push({ key: 'g' + gi + 'r' + i, h: tile + gap, items: g.items.slice(i, i + cols), cols, gap });
         });
       } else if (tab === 'videos') {
         const gap = 14, cols = Math.max(1, Math.floor((w + gap) / (250 + gap)));
@@ -221,7 +221,7 @@
           }
           if (r.head) return ui.el(`<div class="${tab === 'other' ? 'group-head' : 'date-head'}"><span>${U.esc(r.head.label)}</span><span class="n">${U.formatCount(r.head.items.length)}</span></div>`);
           if (tab === 'photos') {
-            const d = ui.el(`<div class="pgrid-row" style="grid-template-columns:repeat(${r.cols},minmax(0,1fr));gap:6px"></div>`);
+            const d = ui.el(`<div class="pgrid-row" style="grid-template-columns:repeat(${r.cols},minmax(0,1fr));gap:${r.gap}px"></div>`);
             d.innerHTML = r.items.map(e => `<button class="ptile" data-id="${e.id}" style="${ui.bgStyle(e)}" aria-label="${U.esc(e.name)}, ${U.absDate(e.modifiedAt)}"></button>`).join('');
             return d;
           }
